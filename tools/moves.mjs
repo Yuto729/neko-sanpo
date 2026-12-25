@@ -1,0 +1,41 @@
+// 新しい動きが、人の単純な操作で思ったとおりに働くかを確かめる
+import '../src/engine.js'; const N = globalThis.NEKO; let bad = 0;
+const ok = (n, v, m = '') => { if (!v) bad++; console.log(v ? 'ok  ' : 'NG  ', n, m); };
+const mk = (id, dx = 0) => { const w = N.world(id ? [id] : [], 0); N.blank(w, 60, 0); w.p.x = w.cps[id ? 1 : 0].x + dx; return w; };
+const run = (w, n, f) => { const ev = []; for (let i = 0; i < n; i++) { N.step(w, typeof f === 'function' ? f(w, i) : f); ev.push(...w.ev.map(e => e[0])); w.ev.length = 0; } return ev; };
+const feet = w => (176 - w.p.y - (w.p.melt ? 9 : 22)) / 16;
+// 壁キック: 押している向きの壁にくっついて delay コマ後に跳ぶ。跳んだら反対を押す
+for (const id of ['wallkick', 'tower']) for (const delay of [2, 4, 6, 8, 10]) {
+  const w = mk(id), n = w.cps[1].x / 16 | 0; let dir = 1, on = 0, kicks = 0, j = 0, top = 0, done = 0, near = 0; const [L, H] = id === 'wallkick' ? [12, 8] : [14, 7];
+  for (let i = 0; i < 900 && !done; i++) {
+    const p = w.p; if (p.g && !j) dir = 1; on = p.wall ? on + 1 : 0; if (p.g && !j && !p.pj && (p.x > (n + (id === 'tower' ? 13 : 11)) * 16 + 4 || (id === 'tower' && p.x > (n + 5) * 16 + 4 && p.x < (n + 6) * 16 + 4))) j = 22; if (on >= delay && !j && !p.pj) { j = 14; dir = -p.wall; kicks++; }
+    N.step(w, { r: dir > 0 || (feet(w) > H && w.p.lock === 0), l: dir < 0 && !(feet(w) > H && w.p.lock === 0), j: j > 0 }); if (j) j--; top = Math.max(top, feet(w)); if (feet(w) >= H - .1 && p.x > (n + (id === 'tower' ? 15 : 13)) * 16 + 8) done = i;   // 右の壁の上に出た if (w.miss) break;
+  }
+  ok(`${id} を壁キックだけで登る（${delay}コマ待ち）`, done, `kicks ${kicks} 最高 ${top.toFixed(1)} 段`);
+}
+{ const w = mk(); N.CH.t = 0; for (let r = 0; r < 11; r++) w.cols[20][r] = '='; let j = 0, top = 0; w.p.x = 280; for (let i = 0; i < 900; i++) { j = w.p.g || w.p.wall ? (j ? 0 : 1) : j; N.step(w, { r: 1, j }); if (i > 60) top = Math.max(top, feet(w)); } ok('片側の壁だけでは登れない', top < 5.5, top.toFixed(1) + ' 段'); }
+{ const a = mk(), b = mk(); run(a, 200, { r: 1 }); run(b, 200, (w, i) => ({ r: 1, k: i % 40 === 0 })); ok('歩きの速さに上限がある', Math.abs((a.p.x - 40) / 200 - 1.9) < .1); ok('ダッシュは速いが、出しっぱなしにはならない', b.p.x > a.p.x * 1.2 && b.p.x < a.p.x * 2, (b.p.x / a.p.x).toFixed(2) + ' 倍'); }
+{ const w = mk(); run(w, 100, { r: 1, k: 1 }); const x = w.p.x; run(w, 60, { r: 1, k: 1 }); const v = (w.p.x - x) / 60; ok('押しているあいだ走り続ける', Math.abs(v - 2.9) < .1, v.toFixed(2)); run(w, 20, { r: 1 }); ok('離すと歩きに戻る', Math.abs(w.p.vx - 1.9) < .1); }
+{ const w = mk('mice'); const e = run(w, 60, { r: 1, k: 1 }); ok('走ってぶつかると敵をはね飛ばす', e.includes('bop') && !e.includes('hurt')); const v = mk('shoji'); const f = run(v, 130, { r: 1, k: 1 }); ok('走ったまま障子を3枚破る', f.filter(k => k === 'rip').length === 3); }
+{ const w = mk('ball'); w.p.x = w.ents[0].a - 8; w.p.y = 90; w.p.g = false; w.p.pk = true; const e = run(w, 40, { r: 1, k: 1 }); ok('走りながらでも金魚を踏むと跳ねる', e.includes('bop') && w.miss === 0 && w.p.y < 176); }
+{ const w = mk('slope'); let fast = 0, air = 0; const x0 = w.cps[1].x - 10; run(w, 400, w => { const t = (w.p.x - x0) / 16; fast = Math.max(fast, Math.abs(w.p.vx)); if (!w.p.g) air++; return { r: 1, d: t > 11 }; }); ok('坂をとろけて滑ると加速する', fast > 3, fast.toFixed(1)); }
+{ const w = mk('slope'); let y = 0; run(w, 170, w => { y = Math.max(y, feet(w)); return { r: 1 }; }); ok('坂を歩いて登れる', y > 3.9, y.toFixed(2) + ' 段'); let gaps = 0; const v = mk('slope'); run(v, 170, w => { if (!w.p.g && w.t > 3) gaps++; return { r: 1 }; }); ok('坂の途中で足が浮かない', gaps < 4, gaps + ' コマ'); }
+{ const w = mk('mice', 40); w.p.x = w.ents[0].a + 20; w.p.y = 100; const e = run(w, 60, w => { w.p.x = N.pos(w.ents[0], w.t).x; return {}; }); ok('ネズミを踏むと倒れて跳ねる', e.includes('bop') && !e.includes('hurt')); }
+{ const w = mk('kuri'); w.p.y = 100; const e = run(w, 60, w => { if (!w.miss) w.p.x = N.pos(w.ents[0], w.t).x; return {}; }); ok('いがぐりは踏むと痛い', e.includes('hurt')); const v = mk('kuri'); v.p.y = 60; v.p.g = false; const f = run(v, 60, (w, i) => { w.p.x = N.pos(w.ents[0], w.t).x; return { d: i > 2 }; }); ok('いがぐりはドスンで倒せる', f.includes('bop') && !f.includes('hurt')); }
+{ const w = mk('slam', 0); w.p.x += 10.9 * 16; const e = run(w, 160, (w, i) => ({ j: i < 14, d: i > 18 })); ok('ドスンで床を抜けて、とろける', e.includes('crack') && w.p.melt && feet(w) < -1, feet(w).toFixed(1)); }
+{ const g = big => { const w = mk('superkyu'); w.p.x = w.ents[0].x + 8; w.p.y = 80; w.p.g = false; let m = 0; run(w, 120, (w, i) => { m = Math.max(m, i > 12 ? feet(w) : 0); return { d: big && i > 1 && i < 30 }; }); return m; }; const a = g(0), b = g(1); ok('きゅうりはドスンのほうが高く跳ぶ', b > a + 2 && b > 9, `${a.toFixed(1)} → ${b.toFixed(1)} 段`); }
+{ const w = mk('shoji'); const e = run(w, 200, { r: 1 }); ok('障子は歩きでは通れない', !e.includes('rip')); const f = run(w, 30, (w, i) => ({ r: 1, k: i === 1 })); ok('障子はダッシュで破れる', f.includes('rip')); }
+{ const w = mk(); for (let r = 7; r < 11; r++) w.cols[20][r] = '='; w.p.x = 312; w.p.y = 98; w.p.g = false; let y = 0; run(w, 40, (w, i) => { if (w.p.g) y = Math.max(y, feet(w)); return { r: 1 }; }); ok('縁に届いたらよじ登る', y > 3.9, y.toFixed(1) + ' 段'); }
+{ const w = mk('slope'); let fast = 0; const x0 = w.cps[1].x - 10; const e = run(w, 300, w => { fast = Math.max(fast, w.p.vx); return { r: 1, d: (w.p.x - x0) / 16 > 11, soft: true }; }); ok('スティック下でも坂を滑れる', fast > 3 && !e.includes('slam'), fast.toFixed(1)); const v = mk(); const f = run(v, 70, (w, i) => ({ j: i < 14, d: i > 16, soft: true })); ok('スティックの浅い下は空中で無反応、着地したらとろける', !f.includes('curl') && v.p.melt);
+  const air = f => { const w = mk(); w.p.y = 0; w.p.g = false; return run(w, 40, f).includes('curl'); }, D = { d: true, soft: true, deep: true };
+  ok('一瞬の下では出ない', !air((w, i) => i > 5 && i < 13 ? D : {})); ok('ちょんちょんと2回でも出ない', !air((w, i) => (i > 3 && i < 11) || (i > 13 && i < 21) ? D : {})); ok('倒しつづけると出る', air((w, i) => i > 5 ? D : {}));
+  const q = mk(); ok('地上から倒したまま跳んでも出ない', !run(q, 90, (w, i) => ({ r: 1, k: 1, ...(i > 30 ? D : {}), j: i > 40 && i < 60 })).includes('curl')); ok('ボタンならすぐ出る', air((w, i) => ({ d: i === 6 }))); }
+{ const w = N.stage(0); w.fish.length = 0; const die = () => { while (!w.down) { w.p.y = 400; N.step(w, {}); } for (let i = 0; i < 70; i++) N.step(w, {}); }; w.cp = 3; N.back(w); w.p.y = 400; N.step(w, {}); ok('落ちると肉球が1つ減り、近くから', w.paws === 2 && w.cp === 3 && !w.down); die(); ok('中間地点の前に0になると最初から', w.cp === 0 && w.paws === 3 && w.p.x < 60); w.paws = 1; w.p.x = w.cps[w.mid].x - 6; run(w, 20, { r: 1 }); ok('中間地点で全回復する', w.midOn && w.paws === 3); w.cp = w.mid + 3; die(); ok('0になると中間地点から', w.cp === w.mid && w.paws === 3 && Math.abs(w.p.x - w.cps[w.mid].x) < 2); }
+{ const w = mk('chase1'); w.p.x = w.chs[0].a + 2; w.p.g = false; run(w, 200, {}); ok('そうじ機は立ち止まるとつかまる', w.miss > 0); }
+// いばらの壁キック: 左の壁から始めれば、待ち時間が多少ずれても登れるか
+{ let good = 0, all = 0; const log = []; for (const delay of [1, 2, 4, 6, 8, 10, 12]) for (const sx of [11.2, 11.8, 12.4]) { const w = mk('wallthorn'), n = (w.cps[1].x - 10) / 16; w.p.x = (n + sx) * 16; let dir = -1, on = 0, j = 22, okk = false; for (let i = 0; i < 260 && !w.miss && !okk; i++) { const p = w.p; on = p.wall ? on + 1 : 0; if (on >= delay && !j && !p.pj) { j = 14; dir = -p.wall; } N.step(w, { r: dir > 0, l: dir < 0, j: j > 0 }); if (j) j--; if (feet(w) >= 8.9 && p.x > (n + 14) * 16) okk = true; } all++; if (okk) good++; log.push(delay + '/' + sx + (okk ? 'o' : 'x')); }
+  ok('いばらの壁キックは、間が多少ずれても登れる', good / all > .5, `${good}/${all} ` + log.join(' ')); }
+// でたらめに動かしても、動けなくならないか
+let stuck = 0; const R = s => () => (s = (s * 1103515245 + 12345) & 0x7fffffff) / 0x7fffffff;
+for (let s = 1; s <= 24; s++) { const w = N.stage(s % N.STAGES.length), r = R(s * 7919); w.cp = s % w.cps.length; N.back(w); for (let i = 0, a = {}; i < 4000; i++) { if (i % 9 === 0) a = { r: r() < .6, l: r() < .25, j: r() < .5, d: r() < .25, k: r() < .2 }; w.paws = 3; N.step(w, a); w.ev.length = 0; if (!Number.isFinite(w.p.x + w.p.y)) { stuck++; console.log('NaN', s); break; } } if (w.clear) continue; for (let i = 0; i < 40 || w.down; i++) N.step(w, {}); const x = w.p.x; let far = 0; for (const a of [{ l: 1 }, { r: 1 }, { l: 1, j: 1 }, { l: 1 }, { r: 1, d: 1 }]) for (let i = 0; i < 50; i++) { N.step(w, a); far = Math.max(far, Math.abs(w.p.x - x)); } if (far < 6) { stuck++; console.log('stuck', s, w.cps[w.cp].id, x, w.p); } }
+ok('でたらめ操作でも埋まらない', !stuck, stuck + ' 件'); console.log(bad ? bad + ' FAILED' : 'all moves ok'); process.exit(bad ? 1 : 0);

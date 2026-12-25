@@ -1,0 +1,9 @@
+<!DOCTYPE html><html lang="ja"><meta charset="utf-8"><title>コントローラー確認</title>
+<style>body{font:18px/1.7 "Hiragino Sans",sans-serif;background:#2a1f2e;color:#fff8ea;margin:32px;max-width:900px}#big{font-size:30px;font-weight:700;padding:16px 20px;border-radius:12px;background:#9a4048}#big.ok{background:#3f7a4a}pre{font-size:16px;background:#0004;padding:14px;border-radius:8px;white-space:pre-wrap}</style>
+<h1>コントローラー確認</h1><p>この画面を1回クリックしてから、Joy-Conの<b>ボタン</b>を何度か押してください。</p><div id="big"></div><pre id="o"></pre>
+<script>
+let seen = 0; const log = []; for (const k of ['gamepadconnected', 'gamepaddisconnected']) addEventListener(k, e => log.push(new Date().toLocaleTimeString() + ' ' + (k.endsWith('disconnected') ? '切れた' : 'つながった') + ' ' + e.gamepad.id));
+(function f() { const g = [...navigator.getGamepads()].filter(Boolean), on = g.some(p => p.buttons.some(b => b.pressed) || p.axes.some(a => Math.abs(a) > .5 && Math.abs(a) <= 1.01)); if (on) seen = Date.now();
+  big.className = g.length ? 'ok' : ''; big.textContent = !document.hasFocus() ? '① この画面をクリックしてください' : !g.length ? '② ブラウザに届いていません（ボタンを押しても変わらない場合）' : Date.now() - seen < 400 ? '④ 入力が届いています！' : '③ 見つかりました。ボタンやスティックを動かしてください';
+  o.textContent = g.map(p => `名前: ${p.id}\n並び: ${p.mapping || '(独自)'}\n押しているボタン: ${p.buttons.map((b, i) => b.pressed ? i : -1).filter(i => i >= 0).join(', ') || 'なし'}\nスティック: ${p.axes.map(a => a.toFixed(2)).join(', ')}`).join('\n\n') + '\n\n' + log.slice(-6).join('\n') + '\n\n' + navigator.userAgent; requestAnimationFrame(f); })();
+</script></html>

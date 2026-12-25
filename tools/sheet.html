@@ -1,0 +1,5 @@
+<body style="margin:0;background:#8fb7c9"><canvas id=c width=400 height=225 style="width:1200px;image-rendering:pixelated"></canvas><script src="../src/cat.js"></script><script>
+const c=document.getElementById('c').getContext('2d');let i=0;
+for(const [p,f] of [['idle',0],['idle',8],['run',0],['run',1],['run',2],['jump',0],['float',0],['puff',0],['climb',0],['climb',1],['hurt',0],['melt',0],['melt',2],['dash',0]]){CAT.draw(c,p,f,30+i%7*56,52+(i/7|0)*52,1,0);i++}
+['idle','dash','melt','slam','float','climb'].forEach((p,k)=>CAT.draw(c,p,0,30+k*56,156,1,1));['idle','run','melt','idle','float','climb'].forEach((p,k)=>CAT.draw(c,p,0,30+k*56,210,1,k%2+2));
+</script>

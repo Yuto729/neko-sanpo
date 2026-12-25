@@ -1,0 +1,3 @@
+// 保存した通り方で、部品ごとに何秒かかったかを出す。長い所は、通れる瞬間がまれな疑いがある。node tools/pace.mjs 5-1 a.json
+import '../src/engine.js'; import { readFileSync } from 'node:fs'; const N = NEKO, [k, f] = process.argv.slice(2), [s, h] = k.split('-').map(Number), tr = JSON.parse(readFileSync(f)), w = N.stage(s, h); let cp = w.cp, t = 0; const o = [];
+for (let i = 0; i < tr.length * 8; i++) { N.step(w, tr[i >> 3]); w.ev.length = 0; if (w.cp !== cp) { o.push(w.cps[cp].id + ' ' + ((w.t - t) / 60).toFixed(1)); cp = w.cp; t = w.t; } } o.push(w.cps[cp].id + ' ' + ((w.t - t) / 60).toFixed(1)); console.log(k, 'miss', w.miss, '|', o.join(', '));

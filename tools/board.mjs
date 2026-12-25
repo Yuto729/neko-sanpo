@@ -1,0 +1,31 @@
+// にせのDBをつないで、ランキングの読み書きと画面を確かめる。node tools/board.mjs <出力先>
+import { spawn } from 'node:child_process'; import { mkdirSync, writeFileSync } from 'node:fs'; import { resolve } from 'node:path';
+const out = resolve(process.argv[2]); mkdirSync(out, { recursive: true }); const port = 9392;
+const ch = spawn(process.env.CHROME || '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome', ['--headless', `--remote-debugging-port=${port}`, `--user-data-dir=${out}/prof`, '--window-size=1200,672', '--mute-audio', 'about:blank'], { stdio: 'ignore' });
+const zz = ms => new Promise(r => setTimeout(r, ms)); let tab; for (let i = 0; i < 50 && !tab; i++) { await zz(200); try { tab = (await (await fetch(`http://127.0.0.1:${port}/json`)).json()).find(t => t.type === 'page'); } catch {} }
+const ws = new WebSocket(tab.webSocketDebuggerUrl); await new Promise(r => ws.onopen = r); let id = 0; const wait = {}, errs = [];
+ws.onmessage = m => { const d = JSON.parse(m.data); if (d.id) wait[d.id]?.(d.result); if (d.method === 'Runtime.exceptionThrown') errs.push(d.params.exceptionDetails.exception?.description); };
+const cmd = (method, params = {}) => new Promise(r => { wait[++id] = r; ws.send(JSON.stringify({ id, method, params })); });
+const ev = async s => (await cmd('Runtime.evaluate', { expression: s, returnByValue: true })).result?.value;
+const press = async (code, ms = 60) => { await cmd('Input.dispatchKeyEvent', { type: 'keyDown', code, key: code }); await zz(ms); await cmd('Input.dispatchKeyEvent', { type: 'keyUp', code, key: code }); };
+const shot = async n => writeFileSync(`${out}/${n}.png`, Buffer.from((await cmd('Page.captureScreenshot', { format: 'png' })).data, 'base64'));
+await cmd('Runtime.enable'); await cmd('Page.enable'); await cmd('Emulation.setDeviceMetricsOverride', { width: 1200, height: 672, deviceScaleFactor: 1, mobile: false });
+await cmd('Page.navigate', { url: new URL('../index.html', import.meta.url).href }); await zz(900);
+const FAKE = `window.DBG={writes:0,deny:false,docs:{u9:{name:'<b>みけ</b>ながいなまえです',t0:5000},u8:{name:'しろ',t0:9000,t1:'x'},u7:{t0:-5}},cb:null};DBG.emit=()=>DBG.cb({docs:Object.entries(DBG.docs).map(([id,d])=>({id,data:()=>d})),metadata:{fromCache:false}});
+window.claude={use:async n=>n==='user'?{id:async()=>'me1'}:{doc:p=>({set:async d=>{if(DBG.deny)throw{code:'invalid_argument'};DBG.writes++;DBG.docs[p.split('/')[1]]=d;DBG.emit()},delete:async()=>{delete DBG.docs[p.split('/')[1]];DBG.emit()}}),collection:()=>({limit:()=>({onSnapshot:f=>{DBG.cb=f;setTimeout(DBG.emit,50);return()=>{}}})})}};document.hasFocus=()=>true;`;
+let bad = 0; const ok = (n, v) => { if (!v) bad++; console.log(v ? 'ok  ' : 'NG  ', n); };
+const until = async (js, ms = 15000) => { for (let i = 0; i < ms / 100; i++) { if (await ev(js)) return; await zz(100); } };
+const load = async src => { if (load.id) await cmd('Page.removeScriptToEvaluateOnNewDocument', { identifier: load.id }); load.id = (await cmd('Page.addScriptToEvaluateOnNewDocument', { source: src })).identifier; await cmd('Page.reload'); await zz(900); };
+const clear = async i => { await ev(`GAME.start(${i});GAME.w.p.inv=0;GAME.w.p.x=GAME.w.goal-30;GAME.w.p.y=100;0`); await press('ArrowRight', 700); await until('GAME.mode==="result"'); await zz(900); };
+const down = async n => { for (let i = 0; i < n; i++) await press('ArrowDown'); };
+await ev('localStorage.clear();0'); await cmd('Page.reload'); await zz(900); await shot('board_title'); await down(2); await press('Enter'); await zz(100); ok('タイトルから開く', await ev('GAME.mode') === 'rank'); await shot('board_off'); ok('アーティファクトの外では接続しない', await ev('BOARD.state') === 'off');
+await load(FAKE); ok('つながる', await ev('BOARD.state') === 'on'); ok('おかしな記録は載せない', await ev('BOARD.list(0).length') === 2 && await ev('BOARD.list(1).length') === 0);
+await clear(0); ok('クリア後の画面', await ev('GAME.mode') === 'result'); ok('名前を決めるまで送らない', await ev('DBG.writes') === 0); await shot('board_result');
+await press('ArrowDown'); await press('Enter'); await zz(100); ok('名前を聞く', await ev('GAME.mode') === 'name'); await cmd('Input.insertText', { text: 'くろ ZKM' }); await shot('board_name'); await press('KeyM'); ok('入力中のキーはゲームに届かない', await ev('GAME.mode') === 'name');
+await ev(`document.querySelector('#name [type=submit]').click()`); await zz(200); ok('1回だけ送る', await ev('DBG.writes') === 1); ok('ランキングに載る', await ev('BOARD.rank(0)') === 1 && await ev('DBG.docs.me1.name') === 'くろ ZKM'); ok('ランキングの画面へ', await ev('GAME.mode') === 'rank'); await shot('board_rank');
+await press('Enter'); await zz(100); await ev(`document.getElementById('nameIn').value='';document.querySelector('#name [type=submit]').click()`); await zz(150); ok('名前を空にすると消える', await ev('!DBG.docs.me1&&BOARD.rank(0)===0&&GAME.mode==="rank"')); await press('Enter'); await zz(100); await cmd('Input.insertText', { text: 'くろ' }); await ev(`document.querySelector('#name [type=submit]').click()`); await zz(150); ok('また載せられる', await ev('BOARD.rank(0)===1')); await ev('DBG.writes=1;0');
+await press('ArrowRight'); await zz(60); await shot('board_rank2'); await press('ArrowDown'); await press('Enter'); await zz(60); ok('もどる', await ev('GAME.mode') === 'title');
+await ev('GAME.start(0);GAME.w.t=99999;0'); await ev('GAME.w.p.inv=0;GAME.w.p.x=GAME.w.goal-30;GAME.w.p.y=100;0'); await press('ArrowRight', 700); await until('GAME.mode==="result"'); await zz(900); ok('遅い記録では上書きしない', await ev('DBG.writes') === 1);
+await ev('DBG.deny=true;0'); await clear(1); ok('書けない人には見るだけと出す', await ev('BOARD.err') === 'readonly'); await press('ArrowDown'); await press('Enter'); await zz(100); await shot('board_readonly');
+await load(FAKE + `navigator.getGamepads=()=>{throw new DOMException('x','SecurityError')};for(let i=0;i<20;i++)DBG.docs['a'+i]={name:'ねこ'+i,t0:10+i};`); ok('コントローラー禁止でも動く', await ev('GAME.mode') === 'title'); await down(2); await press('Enter'); await zz(100); await shot('board_far');
+console.log('errors', errs.length, errs[0] || ''); ws.close(); ch.kill(); process.exit(bad || errs.length ? 1 : 0);
