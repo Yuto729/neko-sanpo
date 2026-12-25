@@ -1,7 +1,7 @@
 // クリアタイムのランキング。Claude のアーティファクトとして開いたときだけ、みんなの記録を読み書きする。
 // 記録は1人につき1件（scores/<その人のID>）で、ステージごとの最短タイムとゲーム内の名前だけを持つ。
 (function () {
-const NAME = 10, STAGES = 6, KEY = 'u';   // KEY はコースの版。コースを作りかえたら変える（t = 最初の版。前の版の記録は残し、表示だけしない）
+const NAME = 10, STAGES = 11, KEY = 'u';   // KEY はコースの版。コースを作りかえたら変える（t = 最初の版。前の版の記録は残し、表示だけしない）
 const B = { state: 'off', err: '', rows: [], me: null };   // state: off / load / slow / on / dead
 let db = null, known = false, busy = false, again = false, local = () => ({});
 const good = t => Number.isInteger(t) && t > 0 && t < 1e8;

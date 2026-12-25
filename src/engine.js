@@ -8,12 +8,12 @@ const BW = 14, BH = 22, MH = 9;             // 猫の当たり判定（ふつう
 const CH = {};
 function chunk(id, name, w, diff, f) { CH[id] = { id, name, w, diff, f }; }
 class B {
-  constructor(w, n) { this.w = w; this.n = n; }
-  put(ch, x, h, w = 1, hh = 1) { for (let i = 0; i < w; i++) for (let j = 0; j < hh; j++) { const r = 10 - h - j; if (r >= 0 && r < H) this.w.cols[this.n + x + i][r] = ch; } }
+  constructor(w, n, b = 0) { this.w = w; this.n = n; this.b = b; }   // b は底上げ（縦のコースで使う）
+  put(ch, x, h, w = 1, hh = 1) { for (let i = 0; i < w; i++) for (let j = 0; j < hh; j++) { const r = 10 - h - j - this.b; if ((r >= 0 || this.w.tall) && r < H) this.w.cols[this.n + x + i][r] = ch; } }
   pit(a, b, water) { for (let x = a; x <= b; x++) for (let r = G; r < H; r++) this.w.cols[this.n + x][r] = water && r > G ? '~' : ' '; }
-  fish(x, h, n = 1, dx = 1, dh = 0) { for (let i = 0; i < n; i++) this.w.fish.push({ x: (this.n + x + i * dx) * T + 8, y: (10 - h - i * dh) * T + 8 }); }
-  arc(x, h, n) { for (let i = 0; i < n; i++) this.w.fish.push({ x: (this.n + x + i) * T + 8, y: (10 - h) * T + 8 - Math.sin(Math.PI * i / (n - 1)) * 20 }); }
-  sign(x, s) { this.w.signs.push({ x: (this.n + x) * T + 8, s }); }
+  fish(x, h, n = 1, dx = 1, dh = 0) { for (let i = 0; i < n; i++) this.w.fish.push({ x: (this.n + x + i * dx) * T + 8, y: (10 - this.b - h - i * dh) * T + 8 }); }
+  arc(x, h, n) { for (let i = 0; i < n; i++) this.w.fish.push({ x: (this.n + x + i) * T + 8, y: (10 - this.b - h) * T + 8 - Math.sin(Math.PI * i / (n - 1)) * 20 }); }
+  sign(x, s) { this.w.signs.push({ x: (this.n + x) * T + 8, s, dy: -this.b * T }); }
   e(k, o) { this.w.ents.push(Object.assign({ k, ph: 0, i: this.w.ents.length }, o)); }
   // 坂。x から n 段のぼり、flat だけ平らで、n 段くだる
   hill(x, n, flat, down = n) {
@@ -34,6 +34,14 @@ class B {
   ball(x, h, ph = 0) { this.foe('ball', x, x, 150, h, ph); }
   // からくり。x と h はタイル、w.st に状態を持つ
   at(k, x, h, o) { this.e(k, Object.assign({ x: this.X(x) + 8, y: this.Y(h) - 8, l: this.X(x), r: this.X(x + 1) }, o)); }
+  // 乗り物。区間に入ると自動で乗る。レールは [x, 高さ] の折れ線
+  drive(k, w, v) { this.w.vz.push({ k, v, a: this.X(0), b: this.X(w) }); if (k !== 'plane') this.pit(0, w - 1); }
+  rail(pts, trig) { for (let i = 0; i + 1 < pts.length; i++) this.w.rail.push({ x0: this.X(pts[i][0]), y0: this.Y(pts[i][1]), x1: this.X(pts[i + 1][0]), y1: this.Y(pts[i + 1][1]), trig: trig === undefined ? null : this.X(trig), id: 'r' + this.w.rail.length }); }
+  gate(x, h, win) { this.put('z', x, -2, 1, h + 2); this.roof(x, x, h + win); }
+  air(w) { this.pit(0, w - 1, 1); this.w.cps[this.w.cps.length - 1].air = true; }
+  leap(x, top, per, ph = 0) { this.e('leap', { x: this.X(x) + 8, y: this.Y(-2), top: this.Y(top), per, ph, l: this.X(x), r: this.X(x + 1) }); }
+  bee(x, h, R, per, ph = 0) { this.e('bee', { x: this.X(x) + 8, y: this.Y(h) - 8, R, per, ph, l: this.X(x) - R, r: this.X(x + 1) + R }); }
+  burr(x, h, amp, per, ph = 0) { this.e('burr', { x: this.X(x) + 8, y: this.Y(h) - 8, amp, per, ph, l: this.X(x), r: this.X(x + 1) }); }
   bell(x, h) { this.at('bell', x, h); }
   btn(x, h, dur) { this.e('btn', { x: this.X(x), y: this.Y(h), dur, l: this.X(x), r: this.X(x + 1) }); }
   keys(door, hh, list) { const ids = list.map(([x, h]) => { this.at('key', x, h); return this.w.ents.length - 1; }); this.put('L', door, 0, 1, hh); this.put('=', door, hh, 1, 11 - hh); this.w.lock[this.n + door] = ids; }
@@ -49,7 +57,7 @@ class B {
   moon(a, b) { this.e('moon', { l: this.X(a), r: this.X(b) }); }
   snake(L, v, pts) { const cells = []; let [x, h] = pts[0]; cells.push([this.n + x, 10 - h]); for (const [X, Y] of pts.slice(1)) while (x !== X || h !== Y) { if (x !== X) x += Math.sign(X - x); else h += Math.sign(Y - h); cells.push([this.n + x, 10 - h]); } const at = {}; cells.forEach(([c, q], i) => { at[c * 100 + q] = i; }); this.e('snk', { cells, at, L, v, l: this.X(pts[0][0]) - 100, r: this.X(pts[pts.length - 1][0]) + 100 }); this.w.snk.push(this.w.ents[this.w.ents.length - 1]); }
   X(x) { return (this.n + x) * T; }
-  Y(h) { return (11 - h) * T; }              // 高さ h のタイルの底
+  Y(h) { return (11 - h - this.b) * T; }              // 高さ h のタイルの底
   cuke(x, h = 0) { this.e('cuke', { x: this.X(x), y: this.Y(h), l: this.X(x), r: this.X(x + 1) }); }
   vac(a, b, per, ph = 0) { this.e('vac', { a: this.X(a), b: this.X(b), y: this.Y(0), per, ph, l: this.X(a), r: this.X(b + 2) }); }
   bask(x1, h1, x2, h2, per, ph = 0) { this.e('bask', { x1: this.X(x1), y1: this.Y(h1), x2: this.X(x2), y2: this.Y(h2), per, ph, l: this.X(Math.min(x1, x2)), r: this.X(Math.max(x1, x2) + 2) }); }
@@ -161,6 +169,52 @@ chunk('t_kick', 'かべキック', 32, 9, c => { c.sign(3, 'かべに おしつ�
 chunk('t_dash', 'くうちゅう ダッシュ', 34, 9, c => { c.sign(3, 'ジャンプちゅうに {k}で もっと とおくへ'); c.pit(9, 16); c.arc(9, 2, 8); c.put('=', 22, 0, 2, 2); c.fish(22, 2, 2); });
 chunk('t_all', 'おさらい', 48, 9, c => { c.sign(2, 'おさらい！　おちついて いこう'); c.pit(7, 9); c.mouse(12, 15, 300); c.put('=', 18, 1, 3, 10); c.put('P', 25, 0, 1, 4); c.put('=', 25, 4, 1, 7); c.put('S', 31, 0, 1, 4); c.put('=', 32, 0, 3, 4); c.pit(39, 43); c.arc(6, 1, 5); c.fish(18, 0, 3); c.fish(32, 4, 3); c.arc(38, 2, 7); });
 
+// ---- 特別コース: トロッコと車 ----
+chunk('k_go', 'しゅっぱつ しんこう', 50, 9, c => { c.drive('cart', 50, 2.5); c.sign(2, 'トロッコは とまらない　{j}で ジャンプ'); c.rail([[0, 0], [15, 0]]); c.rail([[18, 0], [28, 0]]); c.rail([[32, 0], [50, 0]]); c.thorn(24, 0); c.thorn(40, 0); c.arc(14, 2, 5); c.arc(28, 2, 5); c.fish(38, 2, 5); });
+chunk('k_hill', 'のぼって くだって', 60, 9, c => { c.drive('cart', 60, 2.6); c.rail([[0, 0], [6, 0], [13, 4], [17, 4], [24, 0], [29, 0]]); c.rail([[33, 1], [38, 1], [43, 4]]); c.rail([[49, 2], [54, 0], [60, 0]]); c.thorn(15, 4); c.fish(8, 3, 4, 1, .6); c.arc(28, 3, 6); c.arc(43, 6, 7); });
+chunk('k_duck', 'ふせて くぐる', 58, 9, c => { c.drive('cart', 58, 2.6); c.sign(2, '{d}で ふせる'); c.rail([[0, 0], [23, 0]]); c.rail([[27, 0], [58, 0]]); c.put('z', 12, 1, 4, 10); c.put('z', 31, 1, 2, 10); c.thorn(38, 0); c.put('z', 45, 1, 6, 10); c.fish(12, 0, 4); c.arc(22, 2, 6); c.fish(45, 0, 6); });
+chunk('k_break', 'こわれる せんろ', 70, 9, c => { c.drive('cart', 70, 2.6); c.sign(2, 'ゆれている せんろは すぐ おちる'); c.rail([[0, 0], [20, 0]]); c.rail([[20, 0], [30, 0]], 11); c.rail([[18, 2], [31, 2]]); c.rail([[33, 0], [42, 0]]); c.rail([[42, 0], [54, 0]]); c.rail([[41, 2.5], [53, 2.5]], 36); c.thorn(47, 0); c.rail([[54, 0], [57, 0]], 50); c.rail([[60, 0], [70, 0]]); c.fish(20, 3, 8); c.fish(43, 1, 3); c.arc(56, 2, 5); });
+chunk('k_mice', 'せんろの ネズミ', 66, 9, c => { c.drive('cart', 66, 2.7); c.rail([[0, 0], [30, 0]]); c.mouse(12, 13, 90); c.mouse(20, 21, 80); c.mouse(24, 25, 90); c.ball(33, 1); c.ball(38, 2, 50); c.ball(43, 2, 90); c.rail([[46, 0], [66, 0]]); c.kuri(54, 55, 100); c.fish(12, 2, 2); c.fish(35, 4, 2); c.fish(40, 5, 2); });
+chunk('k_kine', 'きねの トンネル', 64, 9, c => { c.drive('cart', 64, 2.7); c.rail([[0, 0], [28, 0]]); c.rail([[31, 0], [64, 0]]); c.kine(13, 7, 96); c.kine(22, 7, 30); c.kine(37, 7, 96); c.kine(46, 7, 92); c.put('z', 53, 1, 3, 10); c.fish(13, 3, 2); c.fish(37, 3, 2); c.fish(53, 0, 3); });
+chunk('r_go', 'くるまに のりかえ', 64, 9, c => { c.drive('car', 64, 2.5); c.sign(2, '{m}で はやさが かわる'); c.rail([[0, 0], [28, 0]]); c.rail([[32, 0], [64, 0]]); c.shut(20, 150, 0); c.shut(40, 140, 60); c.shut(52, 130, 20); c.fish(15, 0, 3); c.arc(27, 2, 6); c.fish(45, 0, 4); });
+chunk('r_ramp', 'ジャンプだい', 78, 9, c => { c.drive('car', 78, 2.6); c.sign(2, 'はやいほど とおくへ とびだす'); c.rail([[0, 0], [10, 0], [15, 2.5]]); c.rail([[23, 0], [34, 0], [40, 3]]); c.thorn(23, 0); c.rail([[48, 1], [56, 0], [62, 0], [66, 2.5]]); c.rail([[73, 0], [78, 0]]); c.arc(15, 4, 7); c.arc(40, 5, 10); c.arc(66, 4, 6); });
+chunk('r_mice', 'はねとばせ！', 66, 9, c => { c.drive('car', 66, 2.6); c.sign(2, 'スピードが あれば てきを はねとばせる'); c.rail([[0, 0], [26, 0]]); c.rail([[30, 0], [66, 0]]); c.mouse(14, 16, 120); c.kuri(19, 21, 130); c.mouse(34, 36, 110); c.kuri(38, 40, 100); c.thorn(45, 0); c.kuri(51, 53, 90); c.thorn(58, 0, 2); c.arc(25, 2, 6); c.fish(45, 2); });
+chunk('r_bridge', 'おちる はし', 72, 9, c => { c.drive('car', 72, 2.6); c.rail([[0, 0], [12, 0]]); for (let i = 0; i < 9; i++) if (i !== 4) c.rail([[12 + i * 4, i % 3 ? .5 : 0], [16 + i * 4, i % 3 ? .5 : 0]], 9 + i * 4); c.drop(22, 110); c.drop(38, 120); c.rail([[48, 0], [54, 0]]); c.rail([[58, 0], [72, 0]]); c.shut(64, 130, 0); c.fish(14, 1, 5, 2); c.arc(27, 2, 5); });
+chunk('r_chase', 'きょだい そうじきから にげろ', 96, 9, c => { c.drive('car', 96, 2.7); c.sign(1, '{m}で スピード ぜんかい！'); c.chase(5, 90, 3.05); c.rail([[0, 0], [24, 0]]); c.rail([[29, 0], [40, 0], [45, 2.5]]); c.rail([[54, 0], [70, 0]]); c.rail([[75, 0], [96, 0]]); c.thorn(15, 0); c.kuri(34, 36, 110); c.thorn(60, 0); c.kuri(65, 67, 90); c.thorn(82, 0, 2); c.arc(23, 2, 7); c.arc(45, 4, 9); c.arc(69, 2, 7); });
+// ---- 特別コース: 飛行機。どの部品も手前に短い滑走路がある ----
+const sky = (c, w, v) => { c.drive('plane', w, v); c.pit(7, w - 1); };
+chunk('p_box', 'たいほうで そらへ', 50, 9, c => { c.sign(1, 'はこに はいって {j}で はっしゃ！'); c.pit(6, 43, 1); c.box(9, 2, -45, 12, 120); c.box(20, 5, -38, 20, 120); c.box(31, 6, -25, 25, 110); c.fish(14, 5, 3); c.fish(25, 8, 3); c.arc(35, 6, 6); });
+chunk('p_go', 'ダンボール ひこうき', 62, 9, c => { sky(c, 62, 1.9); c.sign(2, '{j}を おしているあいだ あがる'); c.gate(20, 2, 7); c.gate(33, 4, 6); c.gate(46, 1, 6); c.arc(12, 5, 6); c.fish(20, 5, 2); c.fish(33, 7, 2); c.fish(46, 4, 2); });
+chunk('p_cave', 'いばらの どうくつ', 72, 9, c => { sky(c, 72, 2); for (let x = 14; x < 64; x++) { const m = 2.4 + 2.2 * Math.sin((x - 14) * .19); c.put('z', x, -3, 1, Math.max(1, Math.round(m + 1.2))); c.roof(x, x, Math.round(m + 6.2)); if (x % 3 === 0) c.fish(x, Math.round(m + 1.8)); } });
+chunk('p_crow', 'カラスの なわばり', 64, 9, c => { sky(c, 64, 2); c.crow(12, 24, 7, 20, 260); c.crow(18, 32, 3, 22, 280, 90); c.ball(28, 5); c.ball(30, 8, 40); c.crow(34, 48, 6, 30, 240, 30); c.burr(44, 3, 24, 110); c.burr(52, 6, 30, 120, 40); c.fish(20, 5, 3); c.fish(37, 3, 3); });
+chunk('p_press', 'きねの あいだ', 66, 9, c => { sky(c, 66, 2); c.kine(17, 9, 70); c.gate(25, 5, 5); c.kine(33, 9, 70); c.gate(41, 1, 5); c.burr(48, 5, 36, 100); c.kine(54, 9, 64); c.fish(17, 7, 2); c.fish(25, 7, 2); c.fish(41, 3, 2); });
+chunk('p_spin', 'まわる ほし', 72, 9, c => { sky(c, 72, 2.1); c.spin(18, 5, 58, 170, 2); c.spin(33, 4, 58, 150, 2, 40); c.spin(48, 6, 58, 160, 3, 20); c.gate(59, 3, 5); c.fish(25, 5, 2); c.fish(40, 6, 2); c.fish(59, 5, 2); });
+chunk('p_gun', 'かみひこうき たいぐん', 72, 9, c => { sky(c, 72, 2.1); c.gun(66, 2, 16, 1.4, 150); c.gun(66, 5, 16, 1.7, 130, 50); c.gun(66, 8, 16, 1.5, 140, 90); c.gate(30, 3, 6); c.gate(48, 2, 6); c.fish(20, 4, 3); c.fish(30, 6, 2); c.fish(48, 5, 2); });
+chunk('p_fan', 'ふきあげる かぜ', 70, 9, c => { sky(c, 70, 2.1); c.roof(12, 60, 10); for (const x of [16, 32, 48]) c.fan(x, -2, 9); c.gate(24, 5, 5); c.gate(40, 1, 5); c.gate(56, 5, 5); c.burr(28, 2, 14, 100); c.burr(44, 6, 14, 90); c.fish(24, 7, 2); c.fish(40, 3, 2); c.fish(56, 7, 2); });
+chunk('p_fast', 'ぜんそくりょく', 92, 9, c => { sky(c, 92, 2.9); for (const [x, h] of [[20, 2], [33, 5], [45, 1], [57, 4], [67, 6], [79, 2]]) { c.gate(x, h, 5); c.fish(x, h + 2, 2); } });
+// ---- 特別コース: 足場の無い空。踏んで渡る ----
+chunk('x_ball', 'きんぎょの みち', 38, 9, c => { c.air(38); c.sign(1, 'てきを ふんで すすもう　{j}おしっぱなしで たかく はねる'); for (const [x, h, q] of [[4, 1, 0], [9, 2, 30], [14, 2, 60], [19, 3, 90], [24, 2, 20], [29, 3, 50], [34, 2, 80]]) c.ball(x, h, q); c.fish(6, 4, 2); c.fish(16, 5, 2); c.fish(26, 5, 2); });
+chunk('x_leap', 'とびうおの うみ', 42, 9, c => { c.air(42); for (const [x, h, q] of [[4, 4, 0], [10, 4, 40], [16, 5, 80], [22, 4, 20], [28, 5, 60], [34, 4, 100], [39, 4, 30]]) c.leap(x, h, 120, q); c.fish(7, 5, 2); c.fish(19, 6, 2); c.fish(31, 6, 2); });
+chunk('x_crow', 'カラスの せなか', 44, 9, c => { c.air(44); c.ball(3, 2); c.crow(7, 12, 3, 6, 160); c.crow(14, 19, 3, 6, 150, 40); c.crow(21, 26, 4, 6, 140, 80); c.crow(28, 33, 3, 6, 150, 20); c.ball(37, 2); c.ball(41, 2, 50); c.fish(10, 5, 2); c.fish(23, 6, 2); });
+chunk('x_plane', 'かみひこうきを のりつぎ', 48, 9, c => { c.air(48); c.gun(48, 2, 1, 1.4, 52); c.gun(48, 4, 1, 1.2, 80, 30); c.burr(16, 7, 20, 120); c.burr(31, 7, 20, 120, 60); c.fish(12, 5, 2); c.fish(24, 6, 2); c.fish(38, 5, 2); });
+chunk('x_burr', 'いがぐりに きをつけろ', 44, 9, c => { c.air(44); c.sign(1, 'いがぐりは ふめない'); for (const [x, h, q] of [[4, 2, 0], [12, 2, 40], [20, 3, 80], [28, 2, 20], [35, 3, 60], [41, 2, 0]]) c.ball(x, h, q); c.burr(8, 3, 26, 120); c.burr(16, 3, 26, 110, 40); c.burr(24, 3, 26, 100, 80); c.burr(32, 4, 26, 110, 10); c.fish(12, 5); c.fish(20, 6); c.fish(28, 5); });
+chunk('x_bee', 'ミツバチの わ', 48, 9, c => { c.air(48); for (const [x, h, p, q] of [[5, 3, 150, 0], [13, 3, -150, 40], [21, 4, 140, 80], [29, 3, -140, 20], [37, 4, 130, 60]]) c.bee(x, h, 28, p, q); c.ball(44, 2); c.fish(9, 6, 2); c.fish(25, 7, 2); });
+chunk('x_spin', 'けいとの すきま', 48, 9, c => { c.air(48); for (const [x, h, q] of [[4, 2, 0], [11, 2, 40], [18, 3, 80], [25, 2, 20], [32, 3, 60], [38, 2, 10], [44, 2, 50]]) c.ball(x, h, q); c.spin(14, 7, 44, 130, 1); c.spin(28, 7, 44, 120, 1, 50); c.spin(41, 7, 44, 110, 1, 20); c.fish(11, 4); c.fish(25, 4); });
+chunk('x_gate', 'いばらの まどを ぬけて', 56, 9, c => { c.air(56); for (const [x, h, q] of [[4, 2, 0], [9, 3, 30], [18, 2, 60], [23, 3, 90], [32, 3, 10], [38, 2, 40], [46, 3, 70], [52, 2, 20]]) c.ball(x, h, q); c.gate(13, 3, 5); c.gate(27, 4, 6); c.gate(42, 2, 5); c.fish(13, 6); c.fish(27, 7); c.fish(42, 5); });
+chunk('x_mix', 'そらの だいこうしん', 64, 9, c => { c.air(64); c.ball(4, 2); c.leap(10, 4, 110, 20); c.bee(17, 4, 26, 130); c.crow(22, 27, 4, 8, 130); c.burr(30, 3, 24, 90); c.leap(33, 5, 110, 60); c.mata(39, 4); c.ball(45, 3); c.burr(49, 4, 26, 90, 30); c.bee(53, 3, 26, -120); c.leap(60, 4, 100); c.fish(10, 5); c.fish(20, 6, 2); c.fish(42, 6, 2); });
+// ---- 特別コース: 上へ登る。部品の長さは高さ。横は 0〜24、足もとの板は 8〜16 ----
+chunk('y_shelf', 'たなを のぼる', 17, 9, c => { c.sign(9, 'うえへ うえへ！'); for (const [x, h] of [[3, 2], [9, 4], [16, 6], [20, 9], [13, 11], [6, 13]]) c.put('-', x, h, 4); c.mouse(16, 18, 160, 7); c.fish(4, 3, 2); c.fish(17, 8, 2); c.fish(7, 14, 2); });
+chunk('y_shaft', 'かべの あいだ', 21, 9, c => { c.put('=', 10, 3, 1, 15); c.put('=', 14, 2, 1, 16); c.put('z', 14, 8, 1, 2); c.put('z', 10, 12, 1, 2); c.fish(11, 5); c.fish(13, 11); c.fish(11, 15); });
+chunk('y_ball', 'きんぎょ かいだん', 20, 9, c => { for (const [x, h, q] of [[7, 1, 0], [11, 3.5, 40], [15, 6, 80], [19, 8.5, 20], [15, 11, 60], [11, 13.5, 0], [7, 16, 40]]) c.ball(x, h, q); c.burr(5, 9, 30, 120); c.burr(21, 15, 30, 120, 60); c.fish(9, 5); c.fish(17, 10); c.fish(13, 15); });
+chunk('y_bask', 'かごを のりつぎ', 21, 9, c => { c.bask(4, 0, 4, 8, 280); c.bask(12, 7, 18, 7, 260); c.bask(20, 8, 20, 16, 280, 60); c.put('-', 14, 17, 4); c.crow(3, 20, 11, 10, 260); c.fish(4, 9, 2); c.fish(20, 17, 2); });
+chunk('y_blink', 'ちかちか とう', 21, 9, c => { for (const [k, x, h] of [['1', 5, 2], ['2', 10, 5], ['1', 15, 8], ['2', 10, 11], ['1', 5, 14], ['2', 10, 17]]) c.put(k, x, h, 4); c.thorn(17, 4, 4); c.fish(6, 3, 2); c.fish(16, 9, 2); c.fish(6, 15, 2); });
+chunk('y_cuke', 'ドスンきゅうり とう', 22, 9, c => { c.cuke(15); c.put('-', 3, 8, 9); c.cuke(5, 9); c.put('-', 9, 18, 7); c.burr(18, 13, 30, 130); c.fish(15, 3, 5, 0, 1); c.fish(5, 12, 5, 0, 1); });
+chunk('y_box', 'まうえに はっしゃ', 27, 9, c => { c.box(12, 3, -90, 35, 130); c.box(6, 11, -70, 35, 130, 30); c.box(17, 18, -100, 30, 120); c.thorn(11, 9, 3); c.thorn(10, 15, 4); c.fish(8, 7); c.fish(12, 13); c.fish(16, 22); });
+chunk('y_flip', 'うらがえる とう', 21, 9, c => { for (const [k, x, h] of [['4', 6, 2], ['3', 11, 5], ['4', 16, 8], ['3', 11, 11], ['4', 6, 14], ['3', 11, 17]]) c.put(k, x, h, 4); c.bee(12, 9, 0, 100); c.fish(6, 3, 2); c.fish(18, 9, 2); c.fish(6, 15, 2); });
+chunk('y_post', 'はしらから はしらへ', 22, 9, c => { c.put('S', 5, 0, 1, 9); c.put('S', 12, 6, 1, 8); c.put('S', 19, 11, 1, 8); c.spin(8, 11, 30, 130); c.spin(16, 7, 30, 120, 1, 40); c.put('-', 14, 18, 4); c.fish(6, 5, 3, 0, 1); c.fish(18, 13, 3, 0, 1); });
+chunk('y_fan', 'かぜに のって', 25, 9, c => { c.fan(5, 0, 12); c.put('-', 8, 11, 8); c.fan(18, 9, 24); c.thorn(4, 7, 2); c.thorn(19, 16, 3); c.burr(12, 14, 26, 110); c.put('-', 13, 21, 4); c.fish(7, 4, 3, 0, 2); c.fish(18, 13, 3, 0, 2); });
+chunk('y_rise', 'みずが せまる！', 41, 9, c => { c.sign(9, 'みずが あがってくる！　いそげ！'); c.w.rz.push({ cp: c.w.cps.length - 1, y: c.Y(0), v: .46 }); for (const [x, h] of [[4, 2], [10, 5], [18, 7]]) c.put('-', x, h, 4); c.put('-', 12, 9, 4); c.put('-', 5, 11, 4); c.put('=', 9, 17, 1, 8); c.put('=', 13, 13, 1, 10); c.put('=', 14, 22, 3, 1); c.ball(19, 23.5); c.put('-', 12, 26, 4); c.put('B', 8, 28, 3); c.put('-', 13, 30, 3); c.put('-', 17, 32, 4); c.ball(16, 34, 30); c.put('-', 11, 37, 4); c.fish(11, 6, 2); c.fish(11, 19); c.fish(8, 29); c.fish(13, 38, 2); });
+
 const STAGES = [
   // list は [前半, 後半]。あいだに中間地点を置く
   { name: 'おうちの朝', theme: 0, list: [['mice', 'slope', 'shoji', 'kuri', 'drop1', 'slam', 'spin1'], ['thorns', 'superkyu', 'wallkick', 'vac', 'dashgap', 'blink1']] },
@@ -171,19 +225,34 @@ const STAGES = [
   { name: 'まよなかの大うんどう会', theme: 3, list: [['undou', 'cannon', 'spin2', 'wallthorn', 'mata2', 'snake', 'train2'], ['bellchase', 'ropebox', 'blinkspin', 'tower', 'postspin', 'crumbrun', 'chase2']] },
   // 入門。肉球は減らず、落ちてもその場の手前からやり直せる。ランキングには載せない
   { name: 'はじめての おさんぽ', theme: 1, easy: true, list: [['t_walk', 't_glide', 't_melt', 't_run', 't_stomp'], ['t_slide', 't_post', 't_slam', 't_kick', 't_dash', 't_all']] },
+  // 特別コース
+  { name: 'やねうら トロッコびん', theme: 2, special: true, list: [['k_go', 'k_hill', 'k_duck', 'k_break', 'k_mice', 'k_kine'], ['r_go', 'r_ramp', 'r_mice', 'r_bridge', 'r_chase']] },
+  { name: 'ダンボール こうくう', theme: 4, special: true, list: [['p_box', 'p_go', 'p_cave', 'p_crow', 'p_press'], ['p_spin', 'p_gun', 'p_fan', 'p_fast']] },
+  { name: 'あしばの ない そら', theme: 4, special: true, list: [['x_ball', 'x_leap', 'x_crow', 'x_plane', 'x_burr'], ['x_bee', 'x_spin', 'x_gate', 'x_mix']] },
+  { name: 'のっぽの キャットタワー', theme: 3, special: true, tall: true, list: [['y_shelf', 'y_shaft', 'y_ball', 'y_bask', 'y_blink'], ['y_cuke', 'y_box', 'y_flip', 'y_post', 'y_fan', 'y_rise']] },
 ];
 
 // ---- 世界を作る ----
 function blank(w, n, th) { for (let i = 0; i < n; i++) { const c = Array(H).fill(' '); for (let r = G; r < H; r++) c[r] = '#'; w.cols.push(c); w.th.push(th); } }
 function add(w, id, th) { const c = CH[id], n = w.cols.length; blank(w, c.w, th); w.cps.push({ x: n * T + 10, name: c.name, id }); c.f(new B(w, n)); }
 function world(list, th, seed) {
-  const w = { cols: [], th: [], ents: [], fish: [], signs: [], cps: [], dog: [], trig: {}, chs: [], ch: null, chn: {}, down: 0, tries: 0, mid: -1, midOn: false, crumb: {}, brk: {}, dead: {}, got: {}, treats: [], ev: [], t: 0, paws: 3, miss: 0, nfish: 0, cp: 0, over: false, clear: false, endless: false, seed: seed || 1, recent: [], made: 0, P: PHYS, st: {}, sw: 0, jf: 0, tm: null, lock: {}, snk: [], easy: false };
+  const w = { cols: [], th: [], ents: [], fish: [], signs: [], cps: [], dog: [], trig: {}, chs: [], ch: null, chn: {}, down: 0, tries: 0, mid: -1, midOn: false, crumb: {}, brk: {}, dead: {}, got: {}, treats: [], ev: [], t: 0, paws: 3, miss: 0, nfish: 0, cp: 0, over: false, clear: false, endless: false, seed: seed || 1, recent: [], made: 0, P: PHYS, st: {}, sw: 0, jf: 0, tm: null, lock: {}, snk: [], easy: false, vz: [], rail: [], tall: false, rz: [], ry: null };
   blank(w, 5, th); w.cps.push({ x: 40, name: '', id: '' });
   for (const id of list) add(w, id, th);
-  w.p = { x: 40, y: G * T - BH, vx: 0, vy: 0, dir: 1, g: true, melt: false, climb: 0, coy: 0, buf: 0, gl: PHYS.glideMax, gliding: false, pj: false, inv: 0, lock: 0, puff: 0, idle: 0, ride: -1, jumping: false, wc: 0, wd: 0, dash: 0, dcool: 0, dok: true, slam: 0, wall: 0, kick: 0, slope: 0, slg: 0, combo: 0, sd: 0, belt: 0, pd: false, pk: false, hang: 0, hcd: 0, fly: 0, ice: false };
+  w.p = { x: 40, y: G * T - BH, vx: 0, vy: 0, dir: 1, g: true, melt: false, climb: 0, coy: 0, buf: 0, gl: PHYS.glideMax, gliding: false, pj: false, inv: 0, lock: 0, puff: 0, idle: 0, ride: -1, jumping: false, wc: 0, wd: 0, dash: 0, dcool: 0, dok: true, slam: 0, wall: 0, kick: 0, slope: 0, slg: 0, combo: 0, sd: 0, belt: 0, pd: false, pk: false, hang: 0, hcd: 0, fly: 0, ice: false, veh: null, bub: 0, sl: 0 };
   return w;
 }
+// 縦のコース。部品を下から積み上げる。横は1画面に収まる
+const COLS = 25;
+function tower(list, th, half2) {
+  const w = world([], th); w.tall = true; w.cols = []; w.th = []; blank(w, COLS, th); w.cps = []; let b = 0; const mid = x => (w.cps.push({ x: 12.5 * T, y: (11 - b) * T - BH, ...x }), new B(w, 0, b));
+  const floor = (x, n) => { if (b) new B(w, 0, b).put('-', x, -1, n); };
+  const lay = l => { for (const id of l) { const c = CH[id]; floor(8, 9); c.f(mid({ name: c.name, id })); b += c.w; } };
+  lay(list); if (half2) { floor(0, COLS); w.mid = w.cps.length; mid({ name: 'ちゅうかん地点', id: 'mid' }); b += 4; lay(half2); }
+  floor(0, COLS); w.goal = 12.5 * T; w.gy = (11 - b) * T - BH; w.p.x = w.cps[0].x; return w;
+}
 const stage = (i, half) => {   // half: 2 なら中間地点から
+  if (STAGES[i].tall) { const w = tower(STAGES[i].list[0], STAGES[i].theme, STAGES[i].list[1]); if (half === 2) { w.midOn = true; w.cp = w.mid; back(w); } return w; }
   const S = STAGES[i], w = world(S.list[0], S.theme); w.easy = !!S.easy; w.mid = w.cps.length; w.cps.push({ x: w.cols.length * T + 6 * T, name: 'ちゅうかん地点', id: 'mid' }); blank(w, 12, S.theme);
   for (const id of S.list[1]) add(w, id, S.theme); w.goal = w.cols.length * T + 7 * T; blank(w, 22, S.theme); if (half === 2) { w.midOn = true; w.cp = w.mid; back(w); } return w;
 };
@@ -220,6 +289,9 @@ function pos(e, t, w) {
     case 'mata': return { x: e.x, y: e.y + Math.sin(t * .06 + e.x) * 2 };
     case 'bal': { const q = w?.st[e.g], v = q ? (t < w.t ? q.q : q.o) : 0; return { x: e.x, y: e.y + v * e.s }; }
     case 'duck': { const q = w?.st[e.i], v = q ? (t < w.t ? q.q : q.o) : 0; return { x: e.x, y: e.y + v }; }
+    case 'leap': { const m = ((t + e.ph) % e.per) / e.per * 1.25, q = m < 1 ? 4 * m * (1 - m) : 0; return { x: e.x, y: e.y - (e.y - e.top) * q, on: m < 1, up: m < .5 }; }
+    case 'bee': return { x: e.x + Math.cos(u * Math.PI * 2) * e.R, y: e.y + Math.sin(u * Math.PI * 2) * e.R, dir: Math.sin(u * Math.PI * 2) > 0 ? -1 : 1 };
+    case 'burr': return { x: e.x, y: e.y + Math.sin(u * Math.PI * 2) * e.amp };
     case 'whl': return { x: e.x + Math.cos(u * Math.PI * 2) * e.R - 16, y: e.y + Math.sin(u * Math.PI * 2) * e.R };
     case 'rope': { const a = e.A * Math.sin(u * Math.PI * 2); return { x: e.x + Math.sin(a) * e.L, y: Math.cos(a) * e.L, a }; }
     case 'box': return { x: e.x, y: e.y, a: (e.a + e.sw * Math.sin(u * Math.PI * 2)) * Math.PI / 180 };
@@ -231,8 +303,9 @@ function pos(e, t, w) {
   }
 }
 const hit = (p, h, x, y, w, hh) => p.x - BW / 2 < x + w && p.x + BW / 2 > x && p.y < y + hh && p.y + h > y;
-const hp = p => p.melt ? MH : BH;
-function tile(w, cx, r) { if (cx < 0) return '#'; const c = w.cols[cx]; return !c ? '#' : r < 0 ? (c[0] === '=' ? '=' : ' ') : r >= H ? ' ' : (c[r] === 'P' || c[r] === 'K') && w.brk[cx * 100 + r] ? ' ' : c[r]; }
+const hp = p => p.veh === 'plane' ? 16 : p.melt ? MH : BH;
+function tile(w, cx, r) { if (cx < 0) return '#'; const c = w.cols[cx]; return !c ? '#' : r < 0 && !w.tall ? (c[0] === '=' ? '=' : ' ') : r >= H ? ' ' : (c[r] === 'P' || c[r] === 'K') && w.brk[cx * 100 + r] ? ' ' : c[r] || ' '; }
+const cell = k => { const r = ((+k + 86) % 100 + 100) % 100 - 86; return [(k - r) / 100, r]; };   // cx * 100 + r を元に戻す。r は負にもなる
 function gone(w, k) { const s = w.crumb[k]; return s !== undefined && w.t - s > 34; }
 function solid(w, cx, r) { const c = tile(w, cx, r); return c === '#' || c === '=' || c === '>' || c === '<' || c === 'S' || c === 'P' || c === 'K' || c === 'i' || (c === 'o' && !w.sw) || (c === 'q' && !!w.sw) || (c === 'L' && !opened(w, cx)) || (c === 'B' && !gone(w, cx * 100 + r)); }
 const opened = (w, cx) => (w.lock[cx] || []).every(i => w.st[i]);
@@ -247,7 +320,7 @@ function surf(w, x, foot) {
   const c = Math.floor(x / T); for (let q = Math.floor((foot - 13) / T); q <= Math.floor((foot + 6) / T); q++) { const k = tile(w, c, q), lx = x - c * T; if (k === '/') return { y: (q + 1) * T - lx, s: -1 }; if (k === '\\') return { y: q * T + lx, s: 1 }; }
   return null;
 }
-const alive = (w, e) => { const d = w.dead[e.i]; return d === undefined || ((e.k === 'ball' || e.k === 'mata') && w.t - d > 150); };
+const alive = (w, e) => { const d = w.dead[e.i]; return d === undefined || ((e.k === 'ball' || e.k === 'mata' || e.k === 'leap' || e.k === 'bee') && w.t - d > 150); };
 // 点滅するざぶとん。1 と 2 が交互に出る。上からだけ乗れる
 const BLINK = 84, blinkOn = (w, k) => Math.floor(w.t / BLINK) % 2 === (k === '1' ? 0 : 1);
 const plat = (w, c, r) => { const k = tile(w, c, r); return k === '-' || ((k === '1' || k === '2') && blinkOn(w, k)) || (k === '3' && w.jf % 2 === 0) || (k === '4' && w.jf % 2 === 1) || (k === 'T' && timed(w)) || (w.snk.length > 0 && snaked(w, c, r)); };
@@ -259,11 +332,11 @@ function smash(w, x, r0, all) { // 障子は縦に、ひびの床は横に、つ
   for (const d of [1, -1]) for (let i = d > 0 ? 0 : 1; ; i++) { const c = x + dx * i * d, q = r0 + dr * i * d; if (w.cols[c]?.[q] !== k) break; w.brk[c * 100 + q] = 1; }
   w.ev.push([k === 'P' ? 'rip' : 'crack', x * T + 8, r0 * T + 8]);
 }
-function near(w, x) { const o = []; for (const e of w.ents) if (e.r > x - 60 && e.l < x + 60) o.push(e); return o; }
+function near(w, x) { if (w.tall) { const y = w.p.y; return w.ents.filter(e => Math.min(e.y ?? e.y1, e.y2 ?? 1e9, e.top ?? 1e9) < y + 120 && Math.max(e.y ?? e.y1, e.y2 ?? -1e9) > y - 120); } const o = []; for (const e of w.ents) if (e.r > x - 60 && e.l < x + 60) o.push(e); return o; }
 
 function back(w) {   // 目印まで戻る。動きだした仕掛けは元に戻す
-  w.trig = {}; w.crumb = {}; w.ch = null; w.chn = {}; w.st = {}; w.sw = 0; w.jf = 0; w.tm = null;
-  const p = w.p; Object.assign(p, { x: w.cps[w.cp].x, y: G * T - BH, vx: 0, vy: 0, dir: 1, melt: false, climb: 0, inv: 70, lock: 0, puff: 0, ride: -1, g: true, gl: w.P.glideMax, gliding: false, jumping: false, dash: 0, dcool: 0, dok: true, slam: 0, wall: 0, kick: 0, slope: 0, slg: 0, combo: 0, hang: 0, fly: 0, ice: false });
+  w.trig = {}; w.crumb = {}; w.ch = null; w.chn = {}; w.st = {}; w.sw = 0; w.jf = 0; w.tm = null; w.ry = null;
+  const c = w.cps[w.cp], p = w.p; Object.assign(p, { x: c.x, y: c.air ? 84 : c.y ?? G * T - BH, veh: null, bub: c.air ? 1 : 0, sl: 0, vx: 0, vy: 0, dir: 1, melt: false, climb: 0, inv: 70, lock: 0, puff: 0, ride: -1, g: true, gl: w.P.glideMax, gliding: false, jumping: false, dash: 0, dcool: 0, dok: true, slam: 0, wall: 0, kick: 0, slope: 0, slg: 0, combo: 0, hang: 0, fly: 0, ice: false });
 }
 function lose(w) {
   w.miss++; if (w.easy) return false; w.paws--;
@@ -273,6 +346,7 @@ function lose(w) {
 function retry(w) { w.paws = 3; w.down = 0; w.dead = {}; w.brk = {}; w.dog = w.dog.map(() => ({ n: 0, a: 0 })); w.cp = w.midOn ? w.mid : 0; back(w); }   // 中間地点か最初から
 function hurt(w, from) {
   const p = w.p; if (p.inv > 0) return; w.ev.push(['hurt', p.x, p.y]);
+  if (p.veh) { if (!lose(w)) back(w); return; }   // 乗り物でぶつかると、手前からやり直し
   if (lose(w)) return;
   p.inv = 90; p.lock = 16; p.vx = p.x < from ? -2 : 2; p.vy = -3; p.climb = 0; p.gliding = false; p.g = false; p.ride = -1; p.jumping = false; p.dash = 0; p.slam = 0; p.slope = 0; p.hang = 0; p.fly = 0; p.hcd = 40;
 }
@@ -287,11 +361,10 @@ function step(w, i) {   // i: { l, r, d, j, k, soft }  k はダッシュ。soft 
   if (p.g || p.ride >= 0) p.sd = i.d && i.soft ? -1 : 0; else if (!i.deep) p.sd = p.sd < 0 && i.d ? -1 : 0; else if (p.sd >= 0) p.sd++;
   const pd = (hard && !p.pd) || p.sd === SOFT; p.pd = hard; p.pk = i.k;
   if (p.inv > 0) p.inv--; if (p.hcd > 0) p.hcd--; if (p.lock > 0) p.lock--; if (p.puff > 0) p.puff--; if (p.dcool > 0) p.dcool--; if (p.slg > 0) p.slg--;
-  for (const e of es) {
-    if (e.k !== 'drop' && e.k !== 'train') continue; const t0 = w.trig[e.i];
-    if (t0 === undefined ? (e.k === 'drop' ? p.x > e.x + 8 - e.lead && p.x < e.x + 24 : p.ride === e.i) : 0) w.trig = Object.assign({}, w.trig, { [e.i]: w.t });
-    else if (t0 !== undefined && (e.k === 'drop' ? w.t - t0 > 170 : p.ride !== e.i && p.x < pos(e, w.t, w).x - 150)) { w.trig = Object.assign({}, w.trig); delete w.trig[e.i]; }
-  }
+  if (p.bub) { bubble(w, i, press); return; }
+  const z = w.vz.find(z => p.x >= z.a && p.x < z.b); if ((z?.k || null) !== p.veh) { const h0 = hp(p); p.veh = z?.k || null; if (p.melt && p.veh !== 'cart') { p.melt = false; } p.y += h0 - hp(p); if (z) p.vx = Math.min(p.vx, z.v); p.sl = 0; w.ev.push(['board', p.x, p.y + hp(p)]); }
+  trigs(w, es, p);
+  if (z) { steer(w, i, z, es, press); return; }
   gadgets(w, es, p); if (p.hang) { swing(w, i, press, pd); if (p.hang) touch(w, es, was); return; }
   if (p.belt && !blocked(w, p.x + p.belt, p.y, p.slg ? Math.max(1, hp(p) - 9) : hp(p))) p.x += p.belt;
   // 乗り物に運ばれる
@@ -378,8 +451,8 @@ function step(w, i) {   // i: { l, r, d, j, k, soft }  k はダッシュ。soft 
     if (wasSl) ny += 5;
     { ny = Math.floor((ny + h2) / T) * T - h2; if (blocked(w, p.x, ny, h2)) ny = py; p.g = true; p.vy = 0; }
   } else if (p.vy >= 0) {
-    const r = Math.floor((ny + h2) / T);
-    if (foot <= r * T + .01) for (let c = Math.floor((p.x - 6) / T); c <= Math.floor((p.x + 6) / T); c++) if (plat(w, c, r)) { ny = r * T - h2; p.g = true; p.vy = 0; break; }
+    const r = Math.floor((ny + h2) / T);   // 縦のコースでは、板に前足がかかれば乗れる
+    if (foot <= r * T + (w.tall ? 5 : .01)) for (let c = Math.floor((p.x - 6) / T); c <= Math.floor((p.x + 6) / T); c++) if (plat(w, c, r)) { ny = r * T - h2; p.g = true; p.vy = 0; break; }
     if (!p.g) for (const e of es) if (RIDE[e.k]) {
       const a = pos(e, w.t - 1, w), b = pos(e, w.t, w), wd = RIDE[e.k];
       if (p.x + 6 > b.x && p.x - 6 < b.x + wd && foot <= Math.max(a.y, b.y) + (ride0 >= 0 ? 3 : 1.5) && ny + h2 >= b.y - (ride0 >= 0 ? 3 : 0)) { ny = b.y - h2; p.g = true; p.vy = 0; p.ride = w.ents.indexOf(e); }
@@ -391,23 +464,10 @@ function step(w, i) {   // i: { l, r, d, j, k, soft }  k はダッシュ。soft 
   p.belt = 0; if (p.g && p.ride < 0) { const k = tile(w, Math.floor(p.x / T), Math.floor((p.y + h2 + 1) / T)); p.belt = k === '>' ? 1.1 : k === '<' ? -1.1 : 0; }
   if (p.g) { p.fly = 0; p.ice = p.ride < 0 && tile(w, Math.floor(p.x / T), Math.floor((p.y + h2 + 1) / T)) === 'i'; }
   if (p.g) { p.coy = 7; const r = Math.floor((p.y + h2 + 1) / T); for (let c = Math.floor((p.x - 7) / T); c <= Math.floor((p.x + 6.9) / T); c++) if (tile(w, c, r) === 'B' && w.crumb[c * 100 + r] === undefined) { w.crumb[c * 100 + r] = w.t; w.ev.push(['crumb', c * T + 8, r * T]); } }
-  for (const k in w.crumb) if (w.t - w.crumb[k] > 200) { const c = Math.floor(k / 100), r = k % 100; if (!hit(p, h2, c * T, r * T, T, T)) delete w.crumb[k]; }
+  for (const k in w.crumb) if (w.t - w.crumb[k] > 200) { const [c, r] = cell(k); if (!hit(p, h2, c * T, r * T, T, T)) delete w.crumb[k]; }
   p.idle = p.g && !mv && !p.melt ? p.idle + 1 : 0;
   touch(w, es, was); if (w.down || w.over) return;
-  // 追いかけてくるもの。つかまると、落ちたのと同じ
-  w.chs.forEach((c, i) => { if (!w.ch && !w.chn[i] && p.x > c.a && p.x < c.b) { w.ch = { i, x: c.a - 170, v: c.v }; w.ev.push(['chase']); } });
-  if (w.ch) { const c = w.chs[w.ch.i], x = Math.max(w.ch.x + c.v, p.x - 215); w.ch = { i: w.ch.i, x }; if (p.x > c.b) { w.chn = Object.assign({}, w.chn, { [w.ch.i]: 1 }); w.ch = null; w.ev.push(['escape']); } else if (p.x - x < 20) { w.ev.push(['fall', p.x, p.y]); if (!lose(w)) back(w); return; } }
-  // 落ちた
-  const cx = Math.floor(p.x / T), fr = Math.floor((p.y + hp(p) - 3) / T);
-  if (tile(w, cx, fr) === '~' || p.y > H * T + 12) { w.ev.push([tile(w, cx, fr) === '~' ? 'splash' : 'fall', p.x, Math.min(p.y + 10, H * T - 20)]); if (!lose(w)) back(w); return; }
-  // 目印、おやつ、ゴール
-  while (w.cp + 1 < w.cps.length && p.x > w.cps[w.cp + 1].x) { w.cp++; w.ev.push(['cp']); if (w.cp === w.mid) { w.midOn = true; w.paws = 3; w.ev.push(['mid', p.x, p.y]); } }
-  if (!w.nofish) {
-    for (let k = 0; k < w.fish.length; k++) if (!w.got[k] && Math.abs(w.fish[k].x - p.x) < 14 && Math.abs(w.fish[k].y - p.y - hp(p) / 2) < 17) { w.got[k] = 1; w.nfish++; w.ev.push(['fish', w.fish[k].x, w.fish[k].y]); }
-    for (const s of w.treats) if (!s.got && hit(p, hp(p), s.x - 6, s.y - 8, 12, 20)) { s.got = true; w.paws = Math.min(3, w.paws + 1); w.ev.push(['treat', s.x, s.y]); }
-  }
-  if (w.goal && p.x > w.goal && p.g) { w.clear = true; p.vx = 0; w.ev.push(['clear']); }
-  if (w.endless) extend(w);
+  after(w);
 }
 
 const put = (w, i, v) => { w.st = Object.assign({}, w.st, { [i]: v }); };
@@ -434,10 +494,72 @@ function swing(w, i, press, pd) {
     if (press) { p.hang = 0; p.hcd = 26; p.vx = Math.cos(b.a) * 6; p.vy = Math.sin(b.a) * 6; p.fly = 17; p.lock = 17; p.jumping = false; p.dir = Math.sign(p.vx) || 1; w.ev.push(['boom', p.x, p.y + BH / 2]); }
   }
 }
+function trigs(w, es, p) {
+  for (const e of es) {
+    if (e.k !== 'drop' && e.k !== 'train') continue; const t0 = w.trig[e.i];
+    if (t0 === undefined ? (e.k === 'drop' ? p.x > e.x + 8 - e.lead && p.x < e.x + 24 : p.ride === e.i) : 0) w.trig = Object.assign({}, w.trig, { [e.i]: w.t });
+    else if (t0 !== undefined && (e.k === 'drop' ? w.t - t0 > 170 : p.ride !== e.i && p.x < pos(e, w.t, w).x - 150)) { w.trig = Object.assign({}, w.trig); delete w.trig[e.i]; }
+  }
+}
+function after(w) {
+  const p = w.p;
+  // 追いかけてくるもの。つかまると、落ちたのと同じ
+  w.chs.forEach((c, i) => { if (!w.ch && !w.chn[i] && p.x > c.a && p.x < c.b) { w.ch = { i, x: c.a - 170, v: c.v }; w.ev.push(['chase']); } });
+  if (w.ch) { const c = w.chs[w.ch.i], x = Math.max(w.ch.x + c.v, p.x - 215); w.ch = { i: w.ch.i, x }; if (p.x > c.b) { w.chn = Object.assign({}, w.chn, { [w.ch.i]: 1 }); w.ch = null; w.ev.push(['escape']); } else if (p.x - x < 20) { w.ev.push(['fall', p.x, p.y]); if (!lose(w)) back(w); return; } }
+  // 下からせまる水
+  const rz = w.rz.find(q => q.cp === w.cp); if (rz) { if (!w.ry) w.ry = { t: w.t }; w.ry = { t: w.ry.t, y: rz.y + 70 - Math.max(0, w.t - w.ry.t - 60) * rz.v }; if (p.y + hp(p) > w.ry.y + 6) { w.ev.push(['splash', p.x, p.y + 10]); if (!lose(w)) back(w); return; } } else if (w.ry) w.ry = null;
+  if (w.tall && p.y > w.cps[w.cp].y + 100) { w.ev.push(['fall', p.x, p.y]); if (!lose(w)) back(w); return; }
+  // 落ちた
+  const cx = Math.floor(p.x / T), fr = Math.floor((p.y + hp(p) - 3) / T);
+  if (tile(w, cx, fr) === '~' || p.y > (p.veh === 'plane' ? H * T - 22 : H * T + 12)) { w.ev.push([tile(w, cx, fr) === '~' ? 'splash' : 'fall', p.x, Math.min(p.y + 10, H * T - 20)]); if (!lose(w)) back(w); return; }
+  // 目印、おやつ、ゴール
+  while (w.cp + 1 < w.cps.length && (w.tall ? p.g && p.y <= w.cps[w.cp + 1].y + 1 : p.x > w.cps[w.cp + 1].x)) { w.cp++; w.ev.push(['cp']); if (w.cp === w.mid) { w.midOn = true; w.paws = 3; w.ev.push(['mid', p.x, p.y]); } }
+  if (!w.nofish) {
+    for (let k = 0; k < w.fish.length; k++) if (!w.got[k] && Math.abs(w.fish[k].x - p.x) < 14 && Math.abs(w.fish[k].y - p.y - hp(p) / 2) < 17) { w.got[k] = 1; w.nfish++; w.ev.push(['fish', w.fish[k].x, w.fish[k].y]); }
+    for (const s of w.treats) if (!s.got && hit(p, hp(p), s.x - 6, s.y - 8, 12, 20)) { s.got = true; w.paws = Math.min(3, w.paws + 1); w.ev.push(['treat', s.x, s.y]); }
+  }
+  if (w.goal && (w.tall ? p.y <= w.gy + 1 && Math.abs(p.x - w.goal) < 24 : p.x > w.goal) && p.g) { w.clear = true; p.vx = 0; w.ev.push(['clear']); }
+  if (w.endless) extend(w);
+}
+
+// ---- 乗り物とシャボン玉 ----
+const lost = (w, g) => g.trig !== null && w.st[g.id] !== undefined && w.t - w.st[g.id] > 24;   // こわれて落ちたレール
+// トロッコと車はレールの上を自動で進む。車は左右で速さが変わる。飛行機はジャンプを押しているあいだ上がる
+function steer(w, i, z, es, press) {
+  const p = w.p, was = p.g, car = z.k === 'car', plane = z.k === 'plane'; gadgets(w, es, p);
+  Object.assign(p, { dir: 1, ride: -1, climb: 0, wall: 0, dash: 0, slam: 0, lock: 0, fly: 0, slope: 0, gliding: false, puff: 0, idle: 0 });
+  const tv = z.v + (car ? (i.r ? .9 : 0) - (i.l ? .9 : 0) : plane ? (i.r ? .4 : 0) - (i.l ? .5 : 0) : 0); p.vx += Math.max(-.07, Math.min(.07, tv - p.vx)); p.run = car && p.vx > z.v + .5;
+  for (const g of w.rail) if (g.trig !== null && w.st[g.id] === undefined && p.x > g.trig && p.x < g.x1) { put(w, g.id, w.t); w.ev.push(['crumb', (g.x0 + g.x1) / 2, g.y0]); }
+  if (plane) {
+    p.vy = Math.max(-2.3, Math.min(2.5, p.vy + (i.j ? -.17 : .13))); for (const e of es) if (e.k === 'fan' && p.x > e.x - 4 && p.x < e.x + 36 && p.y > e.top && p.y < e.y) p.vy = Math.max(-3, p.vy - .22);
+    p.fell = false; p.g = false; let ny = Math.max(2, p.y + p.vy); if (ny === 2 && p.vy < 0) p.vy = 0;
+    if (p.vy >= 0 && blocked(w, p.x, ny, 16) && !blocked(w, p.x, p.y, 16)) { ny = Math.floor((ny + 16) / T) * T - 16; p.vy = 0; p.g = true; }
+    p.y = ny; p.x += p.vx;
+  } else {
+    const down = i.d && (p.g || p.melt); if (down !== p.melt) { p.y += down ? BH - MH : MH - BH; p.melt = down; if (down) w.ev.push(['melt', p.x, p.y]); }
+    if (press) p.buf = 8; else if (p.buf > 0) p.buf--; if (p.g) p.coy = 6; else if (p.coy > 0) p.coy--;
+    p.x += p.vx; const h = hp(p); let foot = p.y + h, land = null;
+    if (p.buf && p.coy) { p.vy = -5.4; p.buf = 0; p.coy = 0; p.g = false; p.jumping = true; p.sl = 0; w.ev.push(['jump', p.x, foot]); }
+    else {
+      if (p.jumping && !i.j && p.vy < -2) p.vy = -2; if (p.vy >= 0) p.jumping = false; p.vy = Math.min(6, p.vy + .28); p.fell = !was && p.vy > 0;
+      if (p.vy >= 0 || was) for (const g of w.rail) { if (p.x < g.x0 || p.x >= g.x1 || lost(w, g)) continue; const sl = (g.y1 - g.y0) / (g.x1 - g.x0), y = g.y0 + sl * (p.x - g.x0); if (foot <= y + 9 && foot + Math.max(0, p.vy) >= y - (was ? 9 : 0) && (!land || y < land.y)) land = { y, sl }; }
+      if (land) { foot = land.y; if (!was) w.ev.push(['land', p.x, foot]); p.g = true; p.vy = 0; p.sl = land.sl; p.combo = 0; } else { if (was) { p.g = false; p.vy = Math.min(0, p.sl * p.vx * 1.1) + .28; } }   // のぼり坂の終わりでは、いきおいで飛び出す
+    }
+    if (!land) foot += p.vy; p.y = foot - h;
+  }
+  const h = hp(p); let bad = blocked(w, p.x, p.y, plane ? 15 : h - 3); for (const e of es) if (e.k === 'shut' && p.x + 7 > e.x && p.x - 7 < e.x + T && p.y < e.y - pos(e, w.t, w).gap && p.y > e.y - 64) bad = true;
+  if (bad) hurt(w, p.x + 9); if (w.down || w.over || !p.veh) return;
+  touch(w, es, was); if (w.down || w.over || !p.veh) return; after(w);
+}
+// 足場の無いコースのやり直しは、シャボン玉の中から。跳ぶと割れる
+function bubble(w, i, press) {
+  const p = w.p; p.y = 84 + Math.sin(w.t * .06) * 3; p.vx = 0; p.vy = 0; p.g = false; p.inv = 40; if (press) { p.bub = 0; p.vy = -4.4; p.jumping = true; p.dok = true; p.gl = w.P.glideMax; w.ev.push(['pop', p.x, p.y + 10], ['jump', p.x, p.y + BH]); }
+}
 function kill(w, e, b) { w.dead = Object.assign({}, w.dead, { [e.i]: w.t }); w.ev.push(['bop', b.x, b.y, e.k]); }
 // 敵にさわった。踏むと跳ね、ダッシュ・ドスン・すべりなら倒し、それ以外は痛い
 function foe(w, e, b, top, spiky) {
-  const p = w.p, h = hp(p), down = (p.vy > 0 || p.fell) && p.y + h - top < (p.fell ? 10.5 : 10);
+  const p = w.p; if (p.veh === 'plane') { hurt(w, b.x); return; }
+  const h = hp(p), down = (p.vy > 0 || p.fell) && p.y + h - top < (p.fell ? 10.5 : 10);
   if (p.slam || p.dash || (p.run && !(down && !spiky)) || (p.melt && Math.abs(p.vx) > 2)) { kill(w, e, b); return; }
   if (down && !spiky) { kill(w, e, b); p.vy = p.pj ? -5.8 : -4.4; p.g = false; p.ride = -1; p.slope = 0; p.gl = w.P.glideMax; p.dok = true; p.kick = 0; p.combo++; if (p.combo > 1) w.ev.push(['combo', p.x, p.y, p.combo]); if (p.combo === 4) w.paws = Math.min(3, w.paws + 1); return; }
   hurt(w, b.x);
@@ -458,9 +580,11 @@ function touch(w, es, was) {
     else if (e.k === 'btn') { if (hit(p, h, e.x + 1, e.y - 6, 14, 7) && p.vy >= 0) { if (!w.tm || w.t - w.tm.t > 12) w.ev.push(['tick', e.x + 8, e.y]); w.tm = { t: w.t, d: e.dur }; } }
     else if (e.k === 'key') { if (!w.st[e.i] && hit(p, h, e.x - 8, e.y - 8, 16, 16)) { put(w, e.i, 1); w.ev.push(['key', e.x, e.y]); for (const c in w.lock) if (w.lock[c].includes(e.i) && opened(w, c)) w.ev.push(['open', c * T + 8, G * T - 24]); } }
     else if (e.k === 'kine') { const b = pos(e, w.t, w); if (p.ride !== e.i && hit(p, h, b.x + 3, b.y + 7, 26, 16)) hurt(w, b.x + 16); }
+    else if (e.k === 'leap' || e.k === 'bee') { const b = pos(e, w.t, w); if (alive(w, e) && b.on !== false && hit(p, h, b.x - 7, b.y - 6, 14, 12)) foe(w, e, b, b.y - 6); }
+    else if (e.k === 'burr') { const b = pos(e, w.t, w); if (alive(w, e) && hit(p, h, b.x - 6, b.y - 6, 12, 12)) foe(w, e, b, b.y - 6, true); }
     else if (e.k === 'gho') { const b = pos(e, w.t, w); if (hit(p, h, b.x - 6, b.y - 6, 12, 12)) hurt(w, b.x); }
     else if (e.k === 'gun') { for (const b of pos(e, w.t, w)) { const q = { k: 'plane', i: b.i }; if (alive(w, q) && hit(p, h, b.x - 9, b.y - 4, 18, 9)) { foe(w, q, b, b.y - 4); break; } } }
-    else if (e.k === 'rope' || e.k === 'box') { const b = pos(e, w.t, w); if (!p.hang && !p.hcd && !p.slam && !p.g && (e.k === 'rope' ? hit(p, h, b.x - 7, b.y - 12, 14, 20) : hit(p, h, b.x - 9, b.y - 9, 18, 18))) { if (p.melt) { p.melt = false; p.y -= BH - MH; } p.hang = e.i + 1; p.dash = 0; p.fly = 0; p.lock = 0; p.wall = 0; p.climb = 0; p.kick = 0; p.vx = 0; p.vy = 0; w.ev.push([e.k === 'rope' ? 'claw' : 'puff', b.x, b.y]); } }
+    else if (e.k === 'rope' || e.k === 'box') { const b = pos(e, w.t, w); if (!p.hang && !p.veh && !p.hcd && !p.slam && !p.g && (e.k === 'rope' ? hit(p, h, b.x - 7, b.y - 12, 14, 20) : hit(p, h, b.x - 9, b.y - 9, 18, 18))) { if (p.melt) { p.melt = false; p.y -= BH - MH; } p.hang = e.i + 1; p.dash = 0; p.fly = 0; p.lock = 0; p.wall = 0; p.climb = 0; p.kick = 0; p.vx = 0; p.vy = 0; w.ev.push([e.k === 'rope' ? 'claw' : 'puff', b.x, b.y]); } }
     else if (e.k === 'pot') { const b = pos(e, w.t, w); if (hit(p, h, b.x - 7, b.y - 5, 14, 13)) hurt(w, b.x); }
     else if (e.k === 'yarn') { for (const b of pos(e, w.t, w)) if (b.s > 14 && hit(p, h, b.x - 5, b.y - 5, 10, 13)) hurt(w, b.x); }
     else if (e.k === 'spr') { if (pos(e, w.t, w).on && hit(p, h, e.x + 4, e.y - 80, 8, 80)) hurt(w, e.x + 8); }
@@ -474,5 +598,5 @@ function touch(w, es, was) {
 }
 const clone = w => Object.assign({}, w, { p: Object.assign({}, w.p), crumb: Object.assign({}, w.crumb), dog: w.dog.slice(), ev: [] });
 
-root.NEKO = { T, H, G, BW, BH, MH, PHYS, CH, STAGES, stage, endless, world, blank, step, pos, tile, gone, alive, blinkOn, BLINK, timed, opened, snakeAt, KREST, retry, clone, back, smooth };
+root.NEKO = { T, H, G, BW, BH, MH, PHYS, CH, STAGES, stage, tower, lost, cell, endless, world, blank, step, pos, tile, gone, alive, blinkOn, BLINK, timed, opened, snakeAt, KREST, retry, clone, back, smooth };
 })(typeof window === 'undefined' ? globalThis : window);

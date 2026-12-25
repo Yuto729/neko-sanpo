@@ -1,6 +1,6 @@
 // solve.mjs が見つけた操作を本物の画面で再生し、クリアできるかを見る。node tools/replay.mjs <出力先> <ステージ> <操作.json>
 import { spawn } from 'node:child_process'; import { mkdirSync, writeFileSync, readFileSync } from 'node:fs'; import { resolve } from 'node:path';
-const out = resolve(process.argv[2]); mkdirSync(out, { recursive: true }); const [st, half] = process.argv[3].split('-').map(Number), port = 9400 + st * 2 + half;
+const out = resolve(process.argv[2]); mkdirSync(out, { recursive: true }); const [st, half] = process.argv[3].split('-').map(Number), port = 9400 + st * 2 + half + process.pid % 400;
 const ch = spawn(process.env.CHROME || '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome', ['--headless', `--remote-debugging-port=${port}`, `--user-data-dir=${out}/prof`, '--window-size=1200,672', '--mute-audio', 'about:blank'], { stdio: 'ignore' });
 const zz = ms => new Promise(r => setTimeout(r, ms)); let tab; for (let i = 0; i < 50 && !tab; i++) { await zz(200); try { tab = (await (await fetch(`http://127.0.0.1:${port}/json`)).json()).find(t => t.type === 'page'); } catch {} }
 const ws = new WebSocket(tab.webSocketDebuggerUrl); await new Promise(r => ws.onopen = r); let id = 0; const wait = {}, errs = [];
