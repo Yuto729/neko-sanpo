@@ -1,12 +1,12 @@
 // クリアタイムのランキング。Claude のアーティファクトとして開いたときだけ、みんなの記録を読み書きする。
 // 記録は1人につき1件（scores/<その人のID>）で、ステージごとの最短タイムとゲーム内の名前だけを持つ。
 (function () {
-const NAME = 10, STAGES = 6;
+const NAME = 10, STAGES = 6, KEY = 'u';   // KEY はコースの版。コースを作りかえたら変える（t = 最初の版。前の版の記録は残し、表示だけしない）
 const B = { state: 'off', err: '', rows: [], me: null };   // state: off / load / slow / on / dead
 let db = null, known = false, busy = false, again = false, local = () => ({});
 const good = t => Number.isInteger(t) && t > 0 && t < 1e8;
 const clean = s => [...String(s ?? '').replace(/[\p{C}\p{Z}]+/gu, ' ').trim()].slice(0, NAME).join('');
-const read = d => { const v = d.data() || {}; return { id: d.id, name: clean(v.name) || 'ななし', raw: v, t: Array.from({ length: STAGES }, (_, i) => good(v['t' + i]) ? v['t' + i] : 0) }; };
+const read = d => { const v = d.data() || {}; return { id: d.id, name: clean(v.name) || 'ななし', raw: v, t: Array.from({ length: STAGES }, (_, i) => good(v[KEY + i]) ? v[KEY + i] : 0) }; };
 
 B.clean = clean;
 B.list = i => B.rows.filter(r => r.t[i]).sort((a, b) => a.t[i] - b.t[i] || (a.id < b.id ? -1 : 1));
@@ -15,8 +15,8 @@ B.rank = i => B.list(i).findIndex(r => r.id === B.me) + 1;
 B.sync = async () => {
   if (!db || !B.me || !known || B.state === 'dead') return; if (busy) { again = true; return; }
   const { name, times } = local(); if (!name) return;
-  const old = B.rows.find(r => r.id === B.me), doc = { name: clean(name) }; let diff = !old || old.raw.name !== doc.name;
-  for (let i = 0; i < STAGES; i++) { const a = old?.t[i] || 0, b = good(times[i]) ? times[i] : 0, t = a && b ? Math.min(a, b) : a || b; if (t) doc['t' + i] = t; if (t !== a) diff = true; }
+  const old = B.rows.find(r => r.id === B.me), doc = { ...old?.raw, name: clean(name) }; let diff = !old || old.raw.name !== doc.name;
+  for (let i = 0; i < STAGES; i++) { const a = old?.t[i] || 0, b = good(times[i]) ? times[i] : 0, t = a && b ? Math.min(a, b) : a || b; if (t) doc[KEY + i] = t; if (t !== a) diff = true; }
   if (!diff) return; busy = true;
   try { await db.doc('scores/' + B.me).set(doc); B.err = ''; }
   catch (e) { B.err = e?.code === 'invalid_argument' ? 'readonly' : 'fail'; }
