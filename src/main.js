@@ -209,7 +209,7 @@ let rankNo = 0; const INTRO = 6, ORDER = [INTRO, 0, 1, 2, 3, 4, 5], SPECIAL = [7
 const numOf = i => i === INTRO ? 'にゅうもん　' : i > INTRO ? 'とくべつ ' + (i - INTRO) + '. ' : i + 1 + '. ';
 const myTimes = () => N.STAGES.map((s, i) => best['v4s' + i]?.t || 0);
 const turn = d => { rankNo = RANKS[(RANKS.indexOf(rankNo) + d + RANKS.length) % RANKS.length]; };
-function openRank(i) { rankNo = i; go('rank'); }
+function openRank(i) { rankNo = i; go('rank'); BOARD.refresh(); }
 const form = document.getElementById('name'), box = document.getElementById('nameIn');
 function askName(then) { const from = mode; mode = 'name'; form.hidden = false; box.value = best.name || ''; box.focus(); box.select(); const end = ok => { form.hidden = true; form.onsubmit = null; box.blur(); $.focus(); for (const k in key) key[k] = 0; mode = from; tick = 30; if (ok) then?.(); };
   form.onsubmit = e => { e.preventDefault(); const n = BOARD.clean(box.value); if (!n) { if (!best.name) { box.focus(); return; } delete best.name; save(); BOARD.leave(); end(false); return; } best.name = n; save(); BOARD.sync(); end(true); }; document.getElementById('nameNo').onclick = () => end(false); box.onkeydown = e => { if (e.key === 'Escape' && !e.isComposing) end(false); }; }
@@ -384,7 +384,7 @@ function draw() {
     const row = (r, n, y) => { const c = r.id === BOARD.me ? '#d8434a' : O; text(n, 98, y, { al: 'r', col: c }); text(r.name, 110, y, { col: c }); text(time(r.t[rankNo]), 318, y, { al: 'r', col: c }); };
     const far6 = me > 6, top = L.slice(0, far6 ? 5 : 6); top.forEach((r, i) => row(r, i + 1, 60 + i * 15)); if (far6) row(L[me - 1], me, 135);
     if (!L.length) text(st === 'load' ? 'よみこみちゅう…' : st === 'slow' ? 'つながるのを まっています…' : st === 'dead' ? 'ランキングに つながりません' : st === 'off' ? 'ここでは じぶんの きろくだけです' : 'まだ だれも いません', VW / 2, 88, { al: 'c' });
-    text(BOARD.err === 'readonly' ? 'のせるには しょうたいが いります' : BOARD.err === 'fail' ? 'きろくを おくれませんでした' : b ? 'じぶんの さいそく　' + time(b.t) : 'まだ クリアしていません', VW / 2, 152, { al: 'c', col: BOARD.err ? '#d8434a' : '#8b5d3b' });
+    text(BOARD.err === 'readonly' ? 'このブラウザでは のせられません' : BOARD.err === 'fail' ? 'きろくを おくれませんでした' : b ? 'じぶんの さいそく　' + time(b.t) : 'まだ クリアしていません', VW / 2, 152, { al: 'c', col: BOARD.err ? '#d8434a' : '#8b5d3b' });
     menu(['なまえ：' + (best.name || 'まだ'), 'もどる'], 130, 174, 140, 19); for (const [x, s] of [[44, '◀'], [336, '▶']]) { panel(x, 88, 20, 26); text(s, x + 10, 94, { al: 'c' }); hits.push([x, 88, 20, 26]); }
   } else if (mode === 'setup') {
     const S = setup, st = STEPS[S.i], n = pads().length, bl = (tick >> 4) % 2, c = '#ffe06a'; text('コントローラー せってい', VW / 2, 10, { al: 'c', size: 22, col: '#fff8ea', out: O }); panel(50, 42, 300, 142);

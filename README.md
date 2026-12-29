@@ -1,10 +1,14 @@
 # とろけるネコさんぽ
 
-折れ耳でもふもふの三毛猫が、いろいろな障害物を越えて進む2Dの横スクロールゲームです。外部ライブラリは使っていません。ファイルから開いたときは通信もしません。絵は `src/cat.js` と `src/main.js` のコードで描き、音はその場で合成しています。
+折れ耳でもふもふの三毛猫が、いろいろな障害物を越えて進む2Dの横スクロールゲームです。外部ライブラリは使っていません。ファイルから開いたときは通信もしません。
+
+**すぐ遊ぶ: https://neko-sanpo.perish-dispute-accepts.workers.dev**
+
+絵は `src/cat.js` と `src/main.js` のコードで描き、音はその場で合成しています。
 
 ## 遊び方
 
-インストール、ビルド、サーバーの起動は不要です。
+上のページを開けばそのまま遊べます。手元で遊ぶときも、インストール、ビルド、サーバーの起動は不要です。
 
 1. [GitHub リポジトリ](https://github.com/Yuto729/neko-sanpo) の「Code」→「Download ZIP」でダウンロードするか、`git clone` で取得する
 2. ZIP でダウンロードした場合は展開する（`src` フォルダも必要なため、展開せずに開くと動きません）
@@ -96,20 +100,22 @@
 
 ランキングでは、入門を除く10コースの最短クリアタイムを競います（やりなおした分もタイムに含まれます）。ファイルから開いたときは、ランキングには自分の記録だけが表示されます。
 
-他の人とランキングを共有できるのは、このゲームを Claude のアーティファクトとして公開し、`db` と `user` の機能を宣言したときだけです。
+[公開しているページ](https://neko-sanpo.perish-dispute-accepts.workers.dev)で遊ぶと、他の人とランキングを共有できます。ログインは要りません。
 
-- 共有されるのは、最短タイムと、自分で決めたゲーム内の名前です。名前を決めるまでは何も送りません。
-- コースを作りかえると、記録は新しく取り直しになります（`src/board.js` の `KEY` と `src/main.js` の `v4s`）。
+- 送るのは、最短タイムと、自分で決めたゲーム内の名前だけです。名前を決めるまでは何も送りません。名前はだれでも見られるので、本名は入れないでください。
+- はじめて記録を載せるときに、本人の印になる乱数をブラウザの中に作ります。ブラウザのデータを消すと、載せた記録を自分では直したり消したりできなくなります。
 - 名前を空にすると、自分の記録がランキングから消えます。
-- タイムは各自のブラウザから送られ、不正の検査はしていません。
+- コースを作りかえると、記録は新しく取り直しになります（`src/board.js` の `KEY` と `src/main.js` の `v4s`）。
+- タイムは各自のブラウザから送られます。ありえない値は断りますが、不正を完全には防げません。
+- 連続した書き込みを止めるため、IP アドレスごとに回数を数えます。IP アドレスは保存しません。
 
-宣言の内容:
+## 公開のしかた
 
-```json
-{ "user": {}, "db": { "rules": [
-  { "path": "scores", "read": "view", "write": "owner" },
-  { "path": "scores/{self}", "read": "view", "write": "interact" }
-] } }
+Cloudflare Workers と D1 を使います（`wrangler.jsonc`）。自分のアカウントで公開するときは、`npx wrangler d1 create neko-sanpo` で出た `database_id` に書き換えます。
+
+```bash
+npx wrangler d1 migrations apply neko-sanpo --remote   # はじめてのときと、migrations/ を足したとき
+npx wrangler deploy
 ```
 
 ## ファイル
@@ -117,6 +123,7 @@
 - `src/engine.js`: 物理、障害物、コース。`chunk(...)` を1つ足すと障害物が増え、「どこまでも さんぽ」にも自動で出る
 - `src/cat.js`: 猫のドット絵と着せかえ
 - `src/board.js`: クリアタイムのランキング
+- `worker/index.js`: ランキングの API
 - `src/main.js`: 画面、背景、音、メニュー
 
 ## 検査
@@ -129,7 +136,7 @@ node tools/solve.mjs hard 0/1         # 難しさの目安（操作のずれへ�
 node tools/solve.mjs skip              # からくりを抜くと通れなくなるか（氷・突風・おばけは障害物なので、抜けば通れる）
 node tools/solve.mjs stage 0-1 a.json  # ステージ1の前半の通り方を保存（0-2 なら後半）
 node tools/replay.mjs out 0-1 a.json   # それを本物の Chrome で再生してクリアできるか
-node tools/board.mjs out             # ランキングの読み書きと画面（にせのデータベースを使う）
+node tools/board.mjs out             # ランキングの読み書きと画面（手元で API と SQLite を動かす）
 node tools/moves.mjs                 # 壁キックやドスンなどの動きが思ったとおりか
 node tools/shots.mjs out             # 主な画面を撮る
 ```

@@ -1,0 +1,15 @@
+{
+  "name": "neko-sanpo",
+  "main": "worker/index.js",
+  "compatibility_date": "2026-12-01",
+  "workers_dev": true,
+  "preview_urls": false,
+  "build": { "command": "mkdir -p dist && cp -R index.html src worker/_headers dist/" },
+  "assets": { "directory": "./dist", "run_worker_first": ["/api/*"] },
+  "d1_databases": [{ "binding": "DB", "database_name": "neko-sanpo", "database_id": "e7481352-abd5-4616-9958-a4b5bb0baa49", "migrations_dir": "migrations" }],
+  // IP アドレスごとの回数の上限。IP は数えるためだけに使い、保存しない
+  "ratelimits": [
+    { "name": "READS", "namespace_id": "7291", "simple": { "limit": 60, "period": 60 } },
+    { "name": "WRITES", "namespace_id": "7292", "simple": { "limit": 15, "period": 60 } }
+  ]
+}
